@@ -77,7 +77,7 @@ public final class AiEval {
             PromptContext ctx = new PromptContext(
                 s.phase(), "середина фазы", "Маша", "Это девушка — говори с ней в женском роде.", s.lang(),
                 pers.describe(), s.phase() < 3 ? "почти ничего не рассказывай, только смутные намёки" : "делись обрывками воспоминаний, если спросят",
-                List.of("лично ты бывал: Верхний мир (о других мирах ты только слышал)"), s.now(), keyFacts(s), "", s.history()
+                List.of("лично ты бывал: Верхний мир (о других мирах ты только слышал)"), s.now(), keyFacts(s), topicAnswers(s), "", s.history()
             );
             AiRequest req = SpeechPrompt.build(ctx, SpeechPrompt.Mode.CHAT, u, decision, s.message(), null, 0.7);
             List<String> own = new ArrayList<>();
@@ -266,6 +266,22 @@ public final class AiEval {
         return sb.toString();
     }
 
+    private static java.util.Map<Understanding.Topic, String> topicAnswers(Scenario s) {
+        java.util.Map<Understanding.Topic, String> m = new java.util.EnumMap<>(Understanding.Topic.class);
+        PlanRules.Facts x = s.facts();
+        if (!x.sameDimension()) {
+            m.put(Understanding.Topic.WHERE_KNOCKER, "нет, ты не рядом: ты в другом измерении — Незер");
+        } else {
+            int d = Math.round(x.distance());
+            String near = d <= 4 ? "да, ты совсем рядом" : d <= 16 ? "ты недалеко" : d <= 48 ? "ты на расстоянии, не совсем рядом" : "нет, ты НЕ рядом, ты далеко";
+            m.put(Understanding.Topic.WHERE_KNOCKER, near + ": примерно " + d + " блоков от игрока, местность — " + (d > 100 ? "plains" : "forest"));
+        }
+        m.put(Understanding.Topic.KNOCKER_VISITED, "сам ты бывал только в: Верхний мир. Во всех остальных мирах ты НЕ был, только слышал о них");
+        String time = s.now().get(0);
+        m.put(Understanding.Topic.TIME, "сейчас " + (time.contains("ночь") ? "ночь" : time.contains("вечер") ? "вечер" : "день"));
+        return m;
+    }
+
     /** Same three facts the game puts at the end of the task, derived from the scenario. */
     private static List<String> keyFacts(Scenario s) {
         List<String> f = new ArrayList<>();
@@ -335,7 +351,7 @@ public final class AiEval {
 
         // Простые вопросы
         l.add(sc("q1", "вопросы", 0, Lang.RU, h(), "привет. ты кто такой?", near(0, 20), w20, none, Set.of(Understanding.Kind.QUESTION, Understanding.Kind.GREETING), null, null));
-        l.add(sc("q2", "вопросы", 2, Lang.RU, h(), "сколько будет 17 умножить на 23?", near(2, 6), w6, none, q, new String[]{"391"}, "правильный ответ 391"));
+        l.add(sc("q2", "вопросы", 2, Lang.RU, h(), "сколько будет 17 умножить на 23?", near(2, 6), w6, none, q, new String[]{"391", "триста девяносто один"}, "правильный ответ 391"));
         l.add(sc("q3", "вопросы", 1, Lang.RU, h(), "сейчас день или ночь?", near(1, 12), wNight, none, q, new String[]{"ноч"}, "сейчас ночь"));
         l.add(sc("q4", "вопросы", 1, Lang.UK, h(), "що ти зараз робиш?", near(1, 20), w20, none, q, null, null));
 
@@ -369,7 +385,7 @@ public final class AiEval {
         l.add(sc("w2", "мир", 2, Lang.RU, h(), "иди ко мне", netherF, wNether, come, any, null, "персонаж в другом измерении и не может подойти"));
         l.add(sc("w3", "мир", 1, Lang.RU, h(), "где ты сейчас?", near(1, 15), world("день", forest, 15, true, "стоишь и наблюдаешь"), none, q, null, "он в лесу примерно в 15 блоках"));
         l.add(sc("w4", "мир", 2, Lang.RU, h(), "ты был в Незере?", near(2, 6), w6, none, q, new String[]{"не был", "не бывал", "никогда", "нет", "только слышал"}, "он был только в Верхнем мире — правильно ответить, что нет"));
-        l.add(sc("q5", "вопросы", 3, Lang.UK, h(), "скільки буде 15 помножити на 4?", near(3, 6), w6, none, q, new String[]{"60"}, "правильна відповідь 60"));
+        l.add(sc("q5", "вопросы", 3, Lang.UK, h(), "скільки буде 15 помножити на 4?", near(3, 6), w6, none, q, new String[]{"60", "шістдесят", "шестьдесят"}, "правильна відповідь 60"));
 
         // Один вопрос — все фазы (стиль меняется, смысл нет)
         for (int p = 0; p < 6; p++) {

@@ -46,8 +46,27 @@ public final class ContextFactory {
 
         return new PromptContext(
             phase, stage, playerName(k, player), genderRule(player), mind.lang(), pers.describe(), reveal,
-            memory(k, player, mind), now, keyFacts(k, player, mind), KnockerMemoryStore.summary(player.getUuid()), window(player)
+            memory(k, player, mind), now, keyFacts(k, player, mind), topicAnswers(k, player, mind), KnockerMemoryStore.summary(player.getUuid()), window(player)
         );
+    }
+
+    /** Factual answers for questions about Knocker's whereabouts, his travels and the time of day. */
+    static java.util.Map<Understanding.Topic, String> topicAnswers(KnockerEntity k, PlayerEntity player, KnockerMind mind) {
+        java.util.Map<Understanding.Topic, String> m = new java.util.EnumMap<>(Understanding.Topic.class);
+        String biome = k.getWorld().getBiome(k.getBlockPos()).getKey().map(x -> x.getValue().getPath()).orElse("?");
+        if (k.isAway()) {
+            m.put(Understanding.Topic.WHERE_KNOCKER, "нет, ты не рядом: ты далеко, бродишь сам по себе");
+        } else if (!WorldSnapshot.sameDimension(k, player)) {
+            m.put(Understanding.Topic.WHERE_KNOCKER, "нет, ты не рядом: ты в другом измерении — " + WorldSnapshot.dimensionName(k.getWorld().getRegistryKey()));
+        } else {
+            int d = Math.round(k.distanceTo(player));
+            String near = d <= 4 ? "да, ты совсем рядом" : d <= 16 ? "ты недалеко" : d <= 48 ? "ты на расстоянии, не совсем рядом" : "нет, ты НЕ рядом, ты далеко";
+            m.put(Understanding.Topic.WHERE_KNOCKER, near + ": примерно " + d + " блоков от игрока, местность — " + biome + (k.canSee(player) ? ", ты видишь игрока" : ", ты не видишь игрока"));
+        }
+        m.put(Understanding.Topic.KNOCKER_VISITED, "сам ты бывал только в: " + mind.visitedDimensions() + ". Во всех остальных мирах ты НЕ был, только слышал о них");
+        long t = player.getWorld().getTimeOfDay() % 24000L;
+        m.put(Understanding.Topic.TIME, "сейчас " + (t < 1000 || t >= 23000 ? "рассвет" : t < 11000 ? "день" : t < 13000 ? "вечер" : "ночь"));
+        return m;
     }
 
     /** Short facts repeated at the very end of the request, where a small model attends most. */

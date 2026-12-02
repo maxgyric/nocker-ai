@@ -88,6 +88,10 @@ public final class SpeechPrompt {
             for (String f : MathFacts.find(playerText)) {
                 task.append("Точный расчёт (если игрок спрашивает про числа — назови именно этот результат): ").append(f).append('\n');
             }
+            String basis = c.topicAnswers().get(u.about());
+            if (basis != null) {
+                task.append("Правильный ответ по сути (скажи именно это, своими словами, не выдумывай другое): ").append(basis).append('\n');
+            }
             appendKeyFacts(task, c);
             task.append("Напиши ответ Кнокера: он прямо отвечает на этот смысл, совпадает с решением и не противоречит фактам.");
         } else {
@@ -113,6 +117,8 @@ public final class SpeechPrompt {
             "emotion", AiRequest.enumOf(Emotion.ids()),
             "gesture", AiRequest.enumOf(Gesture.ids())
         );
-        return new AiRequest(messages, schema, baseTemperature * p.temperatureScale, 220);
+        boolean factual = mode == Mode.CHAT && (c.topicAnswers().containsKey(u.about()) || !MathFacts.find(playerText).isEmpty());
+        // Factual questions: less creativity, the content is fixed.
+        return new AiRequest(messages, schema, baseTemperature * p.temperatureScale * (factual ? 0.5 : 1.0), 220);
     }
 }

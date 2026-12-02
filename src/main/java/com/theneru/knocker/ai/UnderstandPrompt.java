@@ -19,6 +19,7 @@ public final class UnderstandPrompt {
         kind — тип сообщения: question, request, statement, greeting, farewell, feelings, compliment, joke, insult, apology, answer, other.
         action — действие в игре, которое игрок ПРОСИТ Кнокера сделать сейчас. Если игрок ни о чём не просит (спрашивает, рассказывает, шутит, здоровается) — none. Если просит НЕ делать что-то («не подходи», «не ходи за мной») — give_space или stop.
         target — только для escort: village, mineshaft, portal, ship или home. Иначе пустая строка.
+        about — о чём вопрос: where_knocker (где Кнокер, близко ли он, видит ли игрока), knocker_visited (бывал ли Кнокер где-то: Незер, Энд, деревня…), time (время суток, день или ночь), other (всё остальное).
         Если игрок соглашается на предложение Кнокера куда-то его отвести или проводить — action escort и target этого места.
         Вопросы «где ты?», «ты рядом?», «ты меня видишь?» — это вопросы, action none.
         look — только если игрок просит посмотреть НА НЕГО самого. «Смотри, какой закат» — это рассказ, action none.
@@ -42,15 +43,16 @@ public final class UnderstandPrompt {
         none — ничего не делать
 
         Примеры (сообщение → ответ):
-        «иди сюда быстрее» → {"meaning": "игрок просит Кнокера подойти к нему", "kind": "request", "action": "come", "target": ""}
-        «йди до мене» → {"meaning": "игрок просит Кнокера подойти", "kind": "request", "action": "come", "target": ""}
-        «а ты где вообще?» → {"meaning": "игрок спрашивает, где сейчас Кнокер", "kind": "question", "action": "none", "target": ""}
-        Кнокер: «Хочешь, отведу тебя к деревне?» Игрок: «давай» → {"meaning": "игрок соглашается, чтобы Кнокер проводил его до деревни", "kind": "answer", "action": "escort", "target": "village"}
-        «не подходи ко мне» → {"meaning": "игрок просит Кнокера не приближаться", "kind": "request", "action": "give_space", "target": ""}
-        «сколько будет 12 плюс 5» → {"meaning": "игрок спрашивает, сколько будет 12 + 5", "kind": "question", "action": "none", "target": ""}
-        «я нашла пещеру» → {"meaning": "игрок рассказывает, что нашёл пещеру", "kind": "statement", "action": "none", "target": ""}
-        «ты рядом?» → {"meaning": "игрок спрашивает, близко ли Кнокер", "kind": "question", "action": "none", "target": ""}
-        «ты был в Энде?» → {"meaning": "игрок спрашивает, бывал ли Кнокер в Энде", "kind": "question", "action": "none", "target": ""}
+        «иди сюда быстрее» → {"meaning": "игрок просит Кнокера подойти к нему", "kind": "request", "action": "come", "target": "", "about": "other"}
+        «йди до мене» → {"meaning": "игрок просит Кнокера подойти", "kind": "request", "action": "come", "target": "", "about": "other"}
+        «а ты где вообще?» → {"meaning": "игрок спрашивает, где сейчас Кнокер", "kind": "question", "action": "none", "target": "", "about": "where_knocker"}
+        Кнокер: «Хочешь, отведу тебя к деревне?» Игрок: «давай» → {"meaning": "игрок соглашается, чтобы Кнокер проводил его до деревни", "kind": "answer", "action": "escort", "target": "village", "about": "other"}
+        «не подходи ко мне» → {"meaning": "игрок просит Кнокера не приближаться", "kind": "request", "action": "give_space", "target": "", "about": "other"}
+        «сколько будет 12 плюс 5» → {"meaning": "игрок спрашивает, сколько будет 12 + 5", "kind": "question", "action": "none", "target": "", "about": "other"}
+        «я нашла пещеру» → {"meaning": "игрок рассказывает, что нашёл пещеру", "kind": "statement", "action": "none", "target": "", "about": "other"}
+        «ты рядом?» → {"meaning": "игрок спрашивает, близко ли Кнокер", "kind": "question", "action": "none", "target": "", "about": "where_knocker"}
+        «ты был в Энде?» → {"meaning": "игрок спрашивает, бывал ли Кнокер в Энде", "kind": "question", "action": "none", "target": "", "about": "knocker_visited"}
+        «уже ночь?» → {"meaning": "игрок спрашивает, наступила ли ночь", "kind": "question", "action": "none", "target": "", "about": "time"}
         """;
 
     private UnderstandPrompt() {
@@ -73,11 +75,12 @@ public final class UnderstandPrompt {
         messages.add(AiRequest.msg("system", SYSTEM));
         messages.add(AiRequest.msg("user", u.toString()));
         var schema = AiRequest.object(
-            new String[]{"meaning", "kind", "action", "target"},
+            new String[]{"meaning", "kind", "action", "target", "about"},
             "meaning", AiRequest.type("string"),
             "kind", AiRequest.enumOf(Understanding.Kind.ids()),
             "action", AiRequest.enumOf(AiAction.ids()),
-            "target", AiRequest.type("string")
+            "target", AiRequest.type("string"),
+            "about", AiRequest.enumOf(Understanding.Topic.ids())
         );
         return new AiRequest(messages, schema, 0.1, 140);
     }
