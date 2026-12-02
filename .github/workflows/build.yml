@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      # One-time step: the repo starts from a decompiled 1.0.0 jar (intermediary names).
+      # Remap it to Yarn names with the published mappings and commit the result.
+      - name: Remap decompiled sources to Yarn
+        if: hashFiles('decompiled/**') != ''
+        run: |
+          curl -sSfL -o /tmp/yarn.jar "https://maven.fabricmc.net/net/fabricmc/yarn/1.21.1%2Bbuild.3/yarn-1.21.1%2Bbuild.3-v2.jar"
+          unzip -p /tmp/yarn.jar mappings/mappings.tiny > /tmp/yarn.tiny
+          REMAP_STRICT=1 python3 tools/remap.py /tmp/yarn.tiny decompiled/com src/main/java/com
+          git rm -r -q decompiled
+          git add src/main/java
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Remap decompiled 1.0.0 sources to Yarn names"
+          git push
+
+      - name: Build
+        run: |
+          set -o pipefail
+          gradle build --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Report compile errors
+        if: failure()
+        run: |
+          python3 - <<'EOF'
+          import re
+          log = open('build.log', encoding='utf-8', errors='replace').read()
+          errs = re.findall(r'^(/\S+\.java):(\d+): error: (.*)$', log, re.M)
+          root = '${{ github.workspace }}/'
+          for f, line, msg in errs[:9]:
+              print(f"::error file={f.replace(root, '')},line={line}::{msg}")
+          if errs:
+              summary = '%0A'.join(f"{f.replace(root, '')}:{l}: {m}" for f, l, m in errs[:200])
+              print(f"::error title=javac ({len(errs)} errors)::{summary}")
+          else:
+              tail = '%0A'.join(log.splitlines()[-60:]).replace('::', ': :')
+              print(f"::error title=build failed::{tail}")
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aiknocker
+          path: build/libs/aiknocker-*.jar
+          if-no-files-found: error
