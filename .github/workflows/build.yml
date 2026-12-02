@@ -68,5 +68,27 @@ jobs:
         if: success()
         with:
           name: aiknocker
-          path: build/libs/aiknocker-*.jar
+          path: |
+            build/libs/aiknocker-*.jar
+            !build/libs/*-sources.jar
           if-no-files-found: error
+
+      - name: Find mod jar
+        id: jar
+        if: success()
+        run: echo "path=$(ls build/libs/aiknocker-*.jar | grep -v -- -sources.jar | head -n1)" >> "$GITHUB_OUTPUT"
+
+      # Rolling pre-release with the newest jar from main: Releases → "latest".
+      - name: Publish latest build
+        if: success() && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: AI Knocker — последняя сборка
+          prerelease: true
+          make_latest: false
+          body: |
+            Автоматическая сборка из ветки main, коммит ${{ github.sha }}.
+            Minecraft 1.21.1 · Fabric Loader 0.16+ · Fabric API и GeckoLib уже внутри.
+            Изменения — в CHANGELOG.md, известные проблемы — в KNOWN_ISSUES.md.
+          files: ${{ steps.jar.outputs.path }}
