@@ -97,6 +97,9 @@ public final class AiDiagnostics {
         if (!lastAction.isEmpty()) {
             out.add("§7Последнее действие: §f" + lastAction + " §8→ " + lastActionResult);
         }
+        if (KnockerConfig.aiLog) {
+            out.add("§7Лог обменов: §f.minecraft/aiknocker/logs §8(сырые JSON понимания и реплик)");
+        }
         if (!lastError.isEmpty()) {
             out.add("§7Последняя ошибка: §c" + lastError);
         }

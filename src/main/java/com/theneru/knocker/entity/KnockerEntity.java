@@ -318,7 +318,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
             }
 
             if (this.tickCounter % 100 != 0 || !this.removeIfDuplicate()) {
-                if (this.tickCounter % 100 == 0 && !this.ending.isActive() && !this.isAway()) {
+                if (this.tickCounter % 100 == 0 && !this.ending.isActive() && !this.isAway() && !this.inAgreedAction()) {
                     PlayerEntity far = this.getChosen(400.0);
                     if (far instanceof ServerPlayerEntity fsp && this.distanceTo(far) > 64.0F) {
                         Vec3d spot = AiKnocker.findHideSpot(fsp, 20.0, 32.0, false);
@@ -701,6 +701,9 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
     }
 
     private boolean tickPeeking(PlayerEntity player) {
+        if (this.tickCounter < this.agreedUntil) {
+            this.peekTicks = 0;
+        }
         if (this.peekTicks <= 0) {
             return false;
         } else {
@@ -785,7 +788,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
         }
 
         KnockerPhase phase = this.getPhase();
-        if (phase.ordinal() > KnockerPhase.CURIOUS.ordinal() || this.shyCooldown > 0 || this.guard.isFighting() || this.nav.isActive() || this.games.isBusy()) {
+        if (phase.ordinal() > KnockerPhase.CURIOUS.ordinal() || this.shyCooldown > 0 || this.guard.isFighting() || this.nav.isActive() || this.games.isBusy() || this.tickCounter < this.agreedUntil) {
             return false;
         } else if (!(player instanceof ServerPlayerEntity sp)) {
             return false;
@@ -1265,6 +1268,18 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
 
     public KnockerObserver getObserver() {
         return this.observer;
+    }
+
+    private int agreedUntil = 0;
+
+    /** Knocker agreed to do something: early-phase scare behaviours step aside for a while. */
+    public void beginAgreedAction(int ticks) {
+        this.peekTicks = 0;
+        this.agreedUntil = Math.max(this.agreedUntil, this.tickCounter + ticks);
+    }
+
+    public boolean inAgreedAction() {
+        return this.tickCounter < this.agreedUntil && this.nav.isActive();
     }
 
     public com.theneru.knocker.ai.KnockerMind getMind() {

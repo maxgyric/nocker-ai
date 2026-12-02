@@ -204,6 +204,22 @@ public class AiKnocker implements ModInitializer {
                         }));
                         return 1;
                     }));
+                    dispatcher.register((LiteralArgumentBuilder)CommandManager.literal("knockerchat").executes(context -> {
+                        ServerPlayerEntity player = ((ServerCommandSource)context.getSource()).getPlayer();
+                        if (player == null) {
+                            return 0;
+                        }
+                        String summary = KnockerMemoryStore.summary(player.getUuid());
+                        int total = KnockerMemoryStore.historySize(player.getUuid());
+                        player.sendMessage(Text.literal("§d--- Разговор с Кнокером: " + total + " реплик в памяти ---"), false);
+                        if (!summary.isBlank()) {
+                            player.sendMessage(Text.literal("§7Раньше: §f" + summary), false);
+                        }
+                        for (String[] m : KnockerMemoryStore.window(player.getUuid(), 20, 100000)) {
+                            player.sendMessage(Text.literal(("user".equals(m[0]) ? "§7Ты: §f" : "§5Кнокер: §f") + m[1]), false);
+                        }
+                        return 1;
+                    }));
                     dispatcher.register((LiteralArgumentBuilder)CommandManager.literal("knockerstate").executes(context -> {
                         ServerPlayerEntity player = ((ServerCommandSource)context.getSource()).getPlayer();
                         KnockerEntity knocker = player == null ? null : findKnocker(player);

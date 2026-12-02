@@ -1,0 +1,124 @@
+package com.theneru.knocker.ai;
+
+import com.theneru.knocker.KnockerConfig;
+import com.theneru.knocker.KnockerMemoryStore;
+import com.theneru.knocker.entity.KnockerBrain;
+import com.theneru.knocker.entity.KnockerEntity;
+import com.theneru.knocker.entity.KnockerGender;
+import com.theneru.knocker.entity.KnockerMood;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.player.PlayerEntity;
+
+/** Reads the live game into a {@link PromptContext} and {@link PlanRules.Facts}. Server thread only. */
+public final class ContextFactory {
+    private static final int[] PHASE_START = {0, 100, 250, 400, 600, 800, 1000};
+
+    private ContextFactory() {
+    }
+
+    /** Verbatim chat window: as much recent conversation as the context size allows. */
+    public static List<String[]> window(PlayerEntity player) {
+        int ctx = KnockerConfig.aiNumCtx;
+        int maxMessages = ctx >= 16384 ? 80 : ctx >= 8192 ? 40 : 16;
+        // ~3 characters per token for Cyrillic; leave room for the persona, facts and the answer.
+        int maxChars = Math.max(1500, (ctx - 2600 - KnockerConfig.aiMaxTokens) * 3);
+        return KnockerMemoryStore.window(player.getUuid(), maxMessages, maxChars);
+    }
+
+    public static PromptContext build(KnockerEntity k, PlayerEntity player, KnockerMind mind) {
+        int phase = k.getPhase().ordinal();
+        int pts = k.getObsessionPoints();
+        double frac = (double) (pts - PHASE_START[phase]) / Math.max(1, PHASE_START[phase + 1] - PHASE_START[phase]);
+        String stage = frac < 0.34 ? "начало фазы" : frac < 0.67 ? "середина фазы" : "конец фазы";
+
+        Personality pers = mind.personality();
+        double revealScore = (pers.get(Personality.Trait.OPENNESS) + pers.get(Personality.Trait.MEMORY_RECOVERY)) / 2.0;
+        String reveal = revealScore < 25 ? "почти ничего не рассказывай, только смутные намёки"
+            : revealScore < 50 ? "делись обрывками воспоминаний, если спросят"
+            : "можешь рассказывать о прошлом связно, если об этом заходит речь";
+
+        List<String> now = new ArrayList<>(WorldSnapshot.capture(k, player));
+        now.add("Твоё состояние: " + moodLine(k.getMood()) + "; " + mind.emotions().describe());
+        now.addAll(mind.contextLines(k.tickCounter));
+
+        return new PromptContext(
+            phase, stage, playerName(k, player), genderRule(player), mind.lang(), pers.describe(), reveal,
+            memory(k, player, mind), now, KnockerMemoryStore.summary(player.getUuid()), window(player)
+        );
+    }
+
+    public static PlanRules.Facts facts(KnockerEntity k, PlayerEntity player, KnockerMind mind) {
+        boolean same = WorldSnapshot.sameDimension(k, player);
+        boolean hostile = !player.getWorld().getOtherEntities(player, player.getBoundingBox().expand(16.0), e -> e instanceof Monster && e.isAlive()).isEmpty();
+        return new PlanRules.Facts(
+            k.getPhase().ordinal(), same, same ? k.distanceTo(player) : Float.MAX_VALUE, k.isAway(), k.getMood().isSulking(),
+            mind.personality().get(Personality.Trait.TRUST), k.getHomePos() != null, hostile, k.getEnding().isActive()
+        );
+    }
+
+    private static List<String> memory(KnockerEntity k, PlayerEntity player, KnockerMind mind) {
+        List<String> out = new ArrayList<>();
+        Map<String, String> facts = KnockerMemoryStore.facts(player.getUuid());
+        if (facts.containsKey("his_name")) {
+            out.add("игрок зовёт ТЕБЯ «" + facts.get("his_name") + "» — это твоё прозвище, не имя игрока");
+        }
+        KnockerBrain brain = k.getChat().getBrain();
+        if (!brain.getLikes().isEmpty()) {
+            out.add("игрок любит: " + String.join(", ", brain.getLikes()));
+        }
+        if (facts.containsKey("others")) {
+            out.add("игрок упоминал других людей: " + facts.get("others"));
+        }
+        int nights = k.getObserver().getNightsSlept();
+        if (nights > 0) {
+            out.add("игрок ночевал здесь " + nights + " раз");
+        }
+        out.add("лично ты бывал: " + mind.visitedDimensions() + " (о других мирах ты только слышал)");
+        for (String p : mind.places().describe(WorldSnapshot.dimensionName(player.getWorld().getRegistryKey()), player.getBlockPos(), 5)) {
+            out.add("место: " + p);
+        }
+        List<String> bio = mind.autobiography();
+        for (String b : bio.subList(Math.max(0, bio.size() - 6), bio.size())) {
+            out.add("твоя история: " + b);
+        }
+        List<String> events = k.getEvents();
+        for (String e : events.subList(Math.max(0, events.size() - 6), events.size())) {
+            out.add("событие " + e.replace("она ", "игрок ").replace("её", "игрока").replace("ей ", "игроку "));
+        }
+        List<String> diary = KnockerMemoryStore.diary(player.getUuid());
+        for (String f : diary.subList(Math.max(0, diary.size() - 12), diary.size())) {
+            out.add("из дневника: " + f);
+        }
+        if (events.isEmpty() && diary.isEmpty() && KnockerMemoryStore.historySize(player.getUuid()) < 4) {
+            out.add("вы почти не знакомы, общих воспоминаний нет — не выдумывай их");
+        }
+        return out;
+    }
+
+    private static String playerName(KnockerEntity knocker, PlayerEntity player) {
+        String n = knocker.getChat().getBrain().getPlayerName();
+        return n != null ? n : player.getName().getString();
+    }
+
+    private static String genderRule(PlayerEntity player) {
+        return switch (KnockerGender.get(player.getUuid())) {
+            case FEMALE -> "Это девушка — говори с ней в женском роде.";
+            case MALE -> "Это парень — говори с ним в мужском роде.";
+            default -> "Пол игрока неизвестен — избегай родовых окончаний.";
+        };
+    }
+
+    private static String moodLine(KnockerMood mood) {
+        if (mood.isSulking()) {
+            return "ты обижен на игрока и отвечаешь коротко и холодно, пока он не извинится";
+        }
+        String line = mood.aiLine();
+        if (line.isEmpty()) {
+            return "спокоен";
+        }
+        return line.replace("Настроение сейчас: ", "").replace("она говорила о других", "игрок говорил о других").replace("с ней", "с игроком").replace("на неё", "на игрока");
+    }
+}

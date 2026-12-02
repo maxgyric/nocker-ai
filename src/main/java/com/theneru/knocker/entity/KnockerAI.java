@@ -2,85 +2,18 @@ package com.theneru.knocker.entity;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.theneru.knocker.KnockerConfig;
 import com.theneru.knocker.ai.AiClient;
-import com.theneru.knocker.ai.AiDiagnostics;
-import com.theneru.knocker.ai.DecisionParser;
-import com.theneru.knocker.ai.KnockerDecision;
-import com.theneru.knocker.ai.PromptBuilder;
-import com.theneru.knocker.ai.ResponseValidator;
 import java.lang.Character.UnicodeBlock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Conversation with the language model (2.0).
- *
- * <p>1.0.0 asked for free text, filtered it with Russian-only heuristics and, when a reply was
- * short, repeated or "not Russian", silently replaced it with a keyword-template answer.
- * Now the model returns a structured decision; a bad reply gets one corrective retry, and if
- * that fails too the caller is told so honestly instead of being handed a random template.
+ * Long-term conversation memory: the rolling summary of older chat and diary facts.
+ * The dialogue itself (understanding → decision → line) lives in {@code com.theneru.knocker.ai.Dialogue}.
  */
 public final class KnockerAI {
-    /**
-     * @param decision usable decision, or null when the model could not produce one
-     * @param raw      last raw model output (for the follow-up correction request)
-     */
-    public record Outcome(KnockerDecision decision, AiDiagnostics.Source source, String raw) {
-    }
-
     private KnockerAI() {
-    }
-
-    public static CompletableFuture<Outcome> decide(PromptBuilder.Request req, String playerText, boolean allowEmpty) {
-        AiDiagnostics.onRequest(req.promptChars());
-        return AiClient.chat(req.messages(), req.schema(), KnockerConfig.aiMaxTokens, req.temperature()).thenCompose(r -> {
-            AiDiagnostics.onSuccess(r.latencyMs(), r.promptTokens(), r.outputTokens());
-            KnockerDecision d = DecisionParser.parse(r.content());
-            String line = ResponseValidator.clean(d.say());
-            ResponseValidator.Problem problem = ResponseValidator.check(line, playerText, req.recentOwnLines(), allowEmpty);
-            if (problem == ResponseValidator.Problem.NONE) {
-                return CompletableFuture.completedFuture(new Outcome(d.withSay(line), AiDiagnostics.Source.AI, r.content()));
-            }
-            AiDiagnostics.invalidReplies++;
-            return followUp(req, r.content(), correction(problem), playerText, allowEmpty, AiDiagnostics.Source.AI_RETRY);
-        });
-    }
-
-    /**
-     * Asks the model to rewrite its previous answer after a problem was found
-     * (invalid line, or an action the game rejected). Never retries more than once.
-     */
-    public static CompletableFuture<Outcome> followUp(
-        PromptBuilder.Request req, String previousRaw, String note, String playerText, boolean allowEmpty, AiDiagnostics.Source source
-    ) {
-        JsonArray messages = req.messages().deepCopy();
-        messages.add(msg("assistant", previousRaw == null ? "{}" : previousRaw));
-        messages.add(msg("system", note));
-        AiDiagnostics.onRequest(req.promptChars() + note.length());
-        double temp = Math.min(1.2, req.temperature() + 0.15);
-        return AiClient.chat(messages, req.schema(), KnockerConfig.aiMaxTokens, temp).thenApply(r -> {
-            AiDiagnostics.onSuccess(r.latencyMs(), r.promptTokens(), r.outputTokens());
-            KnockerDecision d = DecisionParser.parse(r.content());
-            String line = ResponseValidator.clean(d.say());
-            if (ResponseValidator.check(line, playerText, req.recentOwnLines(), allowEmpty) != ResponseValidator.Problem.NONE) {
-                AiDiagnostics.invalidReplies++;
-                return new Outcome(null, AiDiagnostics.Source.FALLBACK, r.content());
-            }
-            return new Outcome(d.withSay(line), source, r.content());
-        });
-    }
-
-    private static String correction(ResponseValidator.Problem problem) {
-        return switch (problem) {
-            case EMPTY -> "Поле say пустое. Ответь игроку по смыслу его последнего сообщения. Верни JSON.";
-            case FOREIGN_SCRIPT -> "Ты ответил не на том языке. Ответь на том же языке, на котором пишет игрок (русский или украинский). Верни JSON.";
-            case REPEAT -> "Ты почти дословно повторил свою прошлую фразу. Ответь иначе, по смыслу последнего сообщения игрока. Верни JSON.";
-            case PARROT -> "Ты просто повторил слова игрока. Ответь по смыслу, своими словами. Верни JSON.";
-            case TOO_LONG_JSON -> "В поле say должен быть обычный текст реплики, а не JSON. Верни JSON-объект ответа.";
-            default -> "Ответь ещё раз. Верни JSON.";
-        };
     }
 
     private static JsonObject msg(String role, String content) {
@@ -108,7 +41,37 @@ public final class KnockerAI {
         return cyr > 0 && cyr >= lat;
     }
 
-    /** Diary: condense an old stretch of conversation into a couple of durable facts. */
+    /**
+     * Like a chat app that keeps the whole history: messages that scroll out of the verbatim
+     * window are folded into a short running summary that is always in the prompt.
+     */
+    public static CompletableFuture<String> updateSummary(String oldSummary, List<String[]> chunk) {
+        StringBuilder dialog = new StringBuilder();
+        for (String[] m : chunk) {
+            dialog.append("user".equals(m[0]) ? "Игрок: " : "Кнокер: ").append(m[1]).append('\n');
+        }
+        String prompt = """
+            Ниже краткое содержание прошлых разговоров Кнокера с игроком и новый кусок разговора.
+            Обнови краткое содержание: 3–7 предложений, только важное — о чём говорили, что решили или пообещали, что игрок рассказал о себе, что произошло. От третьего лица («игрок…», «Кнокер…»). Без оценок и догадок.
+            Верни только новый текст краткого содержания.
+
+            Было:
+            %s
+
+            Новый кусок разговора:
+            %s""".formatted(oldSummary == null || oldSummary.isBlank() ? "(пока ничего)" : oldSummary, dialog);
+        JsonArray messages = new JsonArray();
+        messages.add(msg("user", prompt));
+        return AiClient.chat(messages, null, 300, 0.2).handle((r, e) -> {
+            if (r == null) {
+                return oldSummary;
+            }
+            String t = r.content().replaceAll("(?s)<think>.*?</think>", "").trim();
+            return t.length() > 40 && isCyrillicText(t) ? (t.length() > 1200 ? t.substring(0, 1200) : t) : oldSummary;
+        });
+    }
+
+    /** Diary: condense a stretch of conversation into a couple of durable facts about the player. */
     public static CompletableFuture<List<String>> summarize(List<String[]> oldMessages, List<String> knownFacts) {
         StringBuilder dialog = new StringBuilder();
         for (String[] m : oldMessages) {

@@ -64,6 +64,28 @@ public final class ResponseValidator {
         return Problem.NONE;
     }
 
+    private static final java.util.regex.Pattern REFUSAL_START = java.util.regex.Pattern.compile(
+        "(?iuU)^\\s*(нет|ні|неа|не\\s+(пойду|подойду|могу|буду|хочу|стану|піду|підійду|можу|буду|хочу))\\b"
+    );
+    private static final java.util.regex.Pattern MOVING = java.util.regex.Pattern.compile(
+        "(?iuU)(?<!не )(?<!не\\s)\\b(иду|подхожу|подойду|бегу|уже иду|сейчас подойду|іду|йду|підходжу|підійду|біжу|вже йду)\\b"
+    );
+
+    /**
+     * Words must match deeds: an accepted action is not answered with "no",
+     * and a refused or impossible one is not answered with "I'm coming".
+     */
+    public static boolean consistent(String line, PlanRules.Verdict verdict) {
+        if (line == null || line.isBlank()) {
+            return true;
+        }
+        return switch (verdict) {
+            case ACCEPT -> !REFUSAL_START.matcher(line).find();
+            case REFUSE, IMPOSSIBLE -> !MOVING.matcher(line).find();
+            default -> true;
+        };
+    }
+
     /** CJK/kana/hangul, or a mostly-Latin line (the player writes in Cyrillic). */
     static boolean hasForeignScript(String text) {
         int cyr = 0;

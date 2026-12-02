@@ -78,6 +78,7 @@ public class KnockerNav {
     private final KnockerMovement movement;
     private final Random random = new Random();
     private KnockerNav.Mode mode = KnockerNav.Mode.NONE;
+    private double comeStop = 2.5;
     private int until = 0;
     private Vec3d goal = null;
     private String goalName = "";
@@ -237,8 +238,11 @@ public class KnockerNav {
     }
 
     /** AI action: walk to the player (no teleport unless the phase is supernatural). */
-    public void startComeAction(PlayerEntity player) {
+    public void startComeAction(PlayerEntity player, boolean cautious) {
         this.startCome(player);
+        this.comeStop = cautious ? 6.0 : 2.5;
+        // Long walks get more time than the 40 s of the original "come".
+        this.until = this.knocker.tickCounter + (int)Math.max(800.0, this.knocker.distanceTo(player) * 14.0);
     }
 
     /** AI action: wait on this spot. */
@@ -284,6 +288,7 @@ public class KnockerNav {
 
     private void startCome(PlayerEntity player) {
         this.start(KnockerNav.Mode.COME, player, 800);
+        this.comeStop = 2.5;
         this.knocker.getDoors().invite(800);
     }
 
@@ -302,7 +307,7 @@ public class KnockerNav {
                 double speed = 1.0 + (double)this.knocker.getPhase().ordinal() * 0.08;
                 switch (this.mode) {
                     case COME:
-                        if ((double)this.knocker.distanceTo(this.who) < 2.5) {
+                        if ((double)this.knocker.distanceTo(this.who) < this.comeStop) {
                             this.knocker.getLookControl().lookAt(this.who, 30.0F, 30.0F);
                             this.stop();
                             return true;

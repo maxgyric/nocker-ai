@@ -179,7 +179,7 @@ public final class KnockerMind {
             switch (r.action) {
                 case COME -> {
                     if (mode != KnockerNav.Mode.COME) {
-                        boolean near = player != null && WorldSnapshot.sameDimension(knocker, player) && knocker.distanceTo(player) <= 4.5F;
+                        boolean near = player != null && WorldSnapshot.sameDimension(knocker, player) && knocker.distanceTo(player) <= 7.5F;
                         diag(r.set(near ? ActionRecord.Status.DONE : ActionRecord.Status.FAILED, near ? "дошёл до игрока" : "не смог дойти", now));
                     }
                 }

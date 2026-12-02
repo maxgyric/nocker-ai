@@ -74,6 +74,20 @@ public final class DecisionParser {
         return new KnockerDecision("", say, Emotion.CALM, action, "", Gesture.NONE, "", false);
     }
 
+    /** The JSON object inside a raw model reply, or null. */
+    static JsonObject object(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = THINK.matcher(raw).replaceAll("").trim();
+        text = text.replaceAll("(?s)^```(?:json)?\\s*", "").replaceAll("(?s)\\s*```\\s*$", "").trim();
+        return extractObject(text);
+    }
+
+    static String str(JsonObject o, String... keys) {
+        return firstString(o, keys);
+    }
+
     private static JsonObject extractObject(String text) {
         int start = text.indexOf('{');
         int end = text.lastIndexOf('}');

@@ -20,7 +20,8 @@ import net.minecraft.util.WorldSavePath;
 import net.minecraft.server.MinecraftServer;
 
 public final class KnockerMemoryStore {
-    public static final int HISTORY_LIMIT = 30;
+    /** 2.0: the whole conversation is kept like a chat log; older parts also live on as a summary. */
+    public static final int HISTORY_LIMIT = 600;
     public static final int DIARY_LIMIT = 80;
     public static final int STYLE_LIMIT = 80;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -170,6 +171,69 @@ public final class KnockerMemoryStore {
     public static synchronized void addMessage(UUID player, String role, String text) {
         KnockerMemoryStore.Memory m = get(player);
         m.history.add(new String[]{role, text});
+        int extra = m.history.size() - HISTORY_LIMIT;
+        if (extra > 0) {
+            m.history.subList(0, extra).clear();
+            m.summarized = Math.max(0, m.summarized - extra);
+        }
+        save(player);
+    }
+
+    /**
+     * The most recent messages that fit the budget, oldest first. Meta entries like
+     * "(молчит)" are skipped. This is the part of the chat the model sees verbatim.
+     */
+    public static synchronized List<String[]> window(UUID player, int maxMessages, int maxChars) {
+        List<String[]> h = get(player).history;
+        List<String[]> out = new ArrayList<>();
+        int chars = 0;
+        for (int i = h.size() - 1; i >= 0 && out.size() < maxMessages; i--) {
+            String[] m = h.get(i);
+            if (m[1] == null || m[1].startsWith("(")) {
+                continue;
+            }
+            chars += m[1].length();
+            if (chars > maxChars && !out.isEmpty()) {
+                break;
+            }
+            out.add(0, m);
+        }
+        return out;
+    }
+
+    public static synchronized String summary(UUID player) {
+        String s = get(player).summary;
+        return s == null ? "" : s;
+    }
+
+    public static synchronized int historySize(UUID player) {
+        return get(player).history.size();
+    }
+
+    /**
+     * Messages that have scrolled out of the verbatim window but are not in the summary yet.
+     * @return {fromIndex, toIndex} or null when there is not enough to summarise
+     */
+    public static synchronized int[] pendingSummaryRange(UUID player, int keepRecent) {
+        KnockerMemoryStore.Memory m = get(player);
+        int end = m.history.size() - keepRecent;
+        if (end - m.summarized < 16) {
+            return null;
+        }
+        return new int[]{m.summarized, Math.min(end, m.summarized + 40)};
+    }
+
+    public static synchronized List<String[]> slice(UUID player, int from, int to) {
+        List<String[]> h = get(player).history;
+        return new ArrayList<>(h.subList(Math.max(0, Math.min(from, h.size())), Math.max(0, Math.min(to, h.size()))));
+    }
+
+    public static synchronized void applySummary(UUID player, String summary, int upTo) {
+        KnockerMemoryStore.Memory m = get(player);
+        if (summary != null && !summary.isBlank()) {
+            m.summary = summary.trim();
+        }
+        m.summarized = Math.max(m.summarized, Math.min(upTo, m.history.size()));
         save(player);
     }
 
@@ -322,6 +386,8 @@ public final class KnockerMemoryStore {
 
     public static final class Memory {
         public List<String[]> history = new ArrayList<>();
+        public String summary = "";
+        public int summarized = 0;
         public List<String> diary = new ArrayList<>();
         public List<String> herLines = new ArrayList<>();
         public String gender = null;
