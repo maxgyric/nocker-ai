@@ -43,7 +43,7 @@ public class KnockerShaderSetup implements PreLaunchEntrypoint {
                         boolean insanity = false;
 
                         try (Stream<Path> s = Files.list(packs)) {
-                            for (Path f : s::iterator) {
+                            for (Path f : (Iterable<Path>) s::iterator) {
                                 String n = f.getFileName().toString();
                                 String low = n.toLowerCase(Locale.ROOT);
                                 if (!low.endsWith(".txt")) {
