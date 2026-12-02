@@ -120,6 +120,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
     private final KnockerMood mood = new KnockerMood(this);
     private final KnockerActions actions = new KnockerActions(this);
     private final KnockerHelp help = new KnockerHelp(this);
+    private final com.theneru.knocker.ai.KnockerMind mind = new com.theneru.knocker.ai.KnockerMind(this);
     private int lastPhaseSeen = -1;
     private boolean ownBedPlaced = false;
     private int obsessedTicks = 0;
@@ -333,6 +334,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
                 }
 
                 PlayerEntity player = this.getChosen(128.0);
+                this.mind.tick(player);
                 if (player != null) {
                     if (this.tickCounter % 40 == 0) {
                         this.tickStrangers(player);
@@ -418,7 +420,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
                                         this.nextRandomPhraseTick = this.tickCounter
                                             + KnockerConfig.ticksBetween(KnockerConfig.randomPhraseMin, KnockerConfig.randomPhraseMax);
                                         if (this.ticksSinceTalk > 1200 && distToPlayer < 24.0 && this.chat.canSpeakUnprompted(1800)) {
-                                            this.chat.sayRandomPhrase(player);
+                                            this.chat.sayInitiative(player, null);
                                         }
                                     }
 
@@ -448,9 +450,8 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
                                             this.movement.teleportBehind(player);
                                         }
 
-                                        player.damage(this.getDamageSources().magic(), 2.0F);
                                         this.playSoundFor(player, ModSounds.STINGER, 0.8F, 1.0F);
-                                        this.chat.say(player, "Почему ты молчишь?.. ТЫ ИГНОРИРУЕШЬ МЕНЯ?");
+                                        this.chat.sayInitiative(player, "ты внезапно появился прямо перед игроком: мир снова исказился");
                                         this.spawnParticles(ParticleTypes.SMOKE, 8);
                                     }
 
@@ -979,6 +980,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
     public void writeCustomDataToNbt(NbtCompound nbt) {
         super.writeCustomDataToNbt(nbt);
         nbt.putInt("ObsessionPoints", this.getObsessionPoints());
+        this.mind.writeNbt(nbt);
         nbt.putInt("StealCooldown", this.steal.getStealCooldown());
         nbt.putBoolean("HasHome", this.homePos != null);
         nbt.putBoolean("OwnBed", this.ownBedPlaced);
@@ -1011,6 +1013,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
     public void readCustomDataFromNbt(NbtCompound nbt) {
         super.readCustomDataFromNbt(nbt);
         this.setObsessionPoints(nbt.getInt("ObsessionPoints"));
+        this.mind.readNbt(nbt);
         this.steal.setStealCooldown(nbt.getInt("StealCooldown"));
         this.ownBedPlaced = nbt.getBoolean("OwnBed");
         this.lastPhaseSeen = nbt.contains("LastPhaseSeen") ? nbt.getInt("LastPhaseSeen") : -1;
@@ -1254,6 +1257,14 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
 
     public KnockerObserver getObserver() {
         return this.observer;
+    }
+
+    public com.theneru.knocker.ai.KnockerMind getMind() {
+        return this.mind;
+    }
+
+    public KnockerGestures getGestures() {
+        return this.gestures;
     }
 
     protected ActionResult interactMob(PlayerEntity player, Hand hand) {

@@ -33,8 +33,22 @@ public class KnockerActions {
         return this.knocker.getChat().getBrain().pick(lines);
     }
 
+    private boolean quiet = false;
+
     private void say(PlayerEntity p, String text) {
-        this.knocker.getChat().say(p, text);
+        if (!this.quiet) {
+            this.knocker.getChat().say(p, text);
+        }
+    }
+
+    /** Same as {@link #perform} but without the canned lines: used when the AI already replied. */
+    public void performQuiet(PlayerEntity player, int action) {
+        this.quiet = true;
+        try {
+            this.perform(player, action);
+        } finally {
+            this.quiet = false;
+        }
     }
 
     public void perform(PlayerEntity player, int action) {

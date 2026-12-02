@@ -590,16 +590,11 @@ public class KnockerItems {
                 return REQUEST_NO[p];
             } else {
                 this.requestCooldownUntil = this.now() + 3600;
-                if (p >= KnockerPhase.OBSESSION.ordinal()) {
-                    this.pendingPriceKind = kind;
-                    this.pendingPriceUntil = this.now() + 1200;
-                    return REQUEST_PRICE[p];
-                } else {
-                    this.pendingDelivery = kind;
-                    this.pendingPlayer = player;
-                    this.pendingDeliveryTick = this.now() + 100 + this.random.nextInt(100);
-                    return REQUEST_OK[p];
-                }
+                // 2.0: the "say you're mine" price for a gift is gone — no pressure mechanics.
+                this.pendingDelivery = kind;
+                this.pendingPlayer = player;
+                this.pendingDeliveryTick = this.now() + 100 + this.random.nextInt(100);
+                return REQUEST_OK[p];
             }
         } else {
             return REQUEST_BUSY[p];
@@ -653,11 +648,13 @@ public class KnockerItems {
         return list;
     }
 
-    public void aiGift(PlayerEntity player) {
+    public boolean aiGift(PlayerEntity player) {
         if (this.now() >= this.requestCooldownUntil && this.phase() >= KnockerPhase.ATTACHED.ordinal()) {
             this.requestCooldownUntil = this.now() + 6000;
             this.deliver(player, this.itemsFor(KnockerItems.RequestKind.FOOD), null);
+            return true;
         }
+        return false;
     }
 
     public void deliver(PlayerEntity player, List<ItemStack> stacks, String line) {

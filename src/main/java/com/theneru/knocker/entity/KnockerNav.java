@@ -236,6 +236,52 @@ public class KnockerNav {
         this.start(KnockerNav.Mode.HAND, player, 3600);
     }
 
+    /** AI action: walk to the player (no teleport unless the phase is supernatural). */
+    public void startComeAction(PlayerEntity player) {
+        this.startCome(player);
+    }
+
+    /** AI action: wait on this spot. */
+    public void stay(PlayerEntity player) {
+        this.start(KnockerNav.Mode.STAY, player, 2400);
+    }
+
+    /** AI action: go to the player's home. */
+    public boolean goHomeAction(PlayerEntity player) {
+        BlockPos home = this.knocker.getHomePos();
+        if (home == null) {
+            return false;
+        }
+        this.start(KnockerNav.Mode.HOME, player, 2400);
+        this.goal = Vec3d.ofCenter(home);
+        this.knocker.getDoors().invite(1200);
+        return true;
+    }
+
+    /**
+     * AI action: lead the player to a place.
+     * @param placeId village, mineshaft, portal, ship or home (Russian/Ukrainian words also work)
+     * @return null on success, otherwise a reason in Russian
+     */
+    public String escortTo(PlayerEntity player, String placeId) {
+        KnockerNav.Place place = KnockerNav.Place.byId(placeId);
+        if (place == null) {
+            return "непонятно, куда вести";
+        }
+        BlockPos target = this.locate(player, place);
+        if (target == null) {
+            return place == KnockerNav.Place.HOME ? "ты не знаешь, где дом игрока" : "поблизости не нашёл: " + place.name;
+        }
+        this.startEscort(player, Vec3d.ofCenter(target), place.name);
+        return null;
+    }
+
+    /** Supernatural catch-up teleports belong to the early horror and the late haunted phases only. */
+    private boolean mayTeleport() {
+        int p = this.knocker.getPhase().ordinal();
+        return p <= KnockerPhase.CURIOUS.ordinal() || p >= KnockerPhase.OBSESSION.ordinal();
+    }
+
     private void startCome(PlayerEntity player) {
         this.start(KnockerNav.Mode.COME, player, 800);
         this.knocker.getDoors().invite(800);
@@ -262,7 +308,7 @@ public class KnockerNav {
                             return true;
                         }
 
-                        if (this.knocker.distanceTo(this.who) > 64.0F) {
+                        if (this.knocker.distanceTo(this.who) > 64.0F && this.mayTeleport()) {
                             this.movement.teleportBehind(this.who);
                             this.stop();
                             return true;
@@ -321,7 +367,7 @@ public class KnockerNav {
                 this.tickStuck();
                 return true;
             } else {
-                if (this.mode == KnockerNav.Mode.COME && this.who != null && !this.who.isRemoved() && this.knocker.distanceTo(this.who) > 6.0F) {
+                if (this.mode == KnockerNav.Mode.COME && this.who != null && !this.who.isRemoved() && this.knocker.distanceTo(this.who) > 6.0F && this.mayTeleport()) {
                     this.movement.teleportBehind(this.who);
                 }
 
@@ -407,16 +453,35 @@ public class KnockerNav {
                     if (target != null) {
                         Vec3d dir = target.subtract(pos).multiply(1.0, 0.0, 1.0);
                         if (!(dir.lengthSquared() < 1.0)) {
-                            Vec3d jump = pos.add(dir.normalize().multiply(Math.min(8.0, dir.length())));
-                            int y = this.knocker
-                                .getWorld()
-                                .getTopY(Type.MOTION_BLOCKING_NO_LEAVES, MathHelper.floor(jump.x), MathHelper.floor(jump.z));
-                            this.movement.teleportTo(new Vec3d(jump.x, (double)y, jump.z));
+                            Vec3d spot = this.findStandSpot(pos, dir.normalize(), Math.min(6.0, dir.length()));
+                            if (spot != null) {
+                                this.movement.teleportTo(spot);
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * A free spot with solid ground near the current height, a few blocks along the route.
+     * Replaces the old jump to the top of the world column, which pulled Knocker out of mines.
+     */
+    private Vec3d findStandSpot(Vec3d from, Vec3d dir, double maxStep) {
+        net.minecraft.world.World world = this.knocker.getWorld();
+        for (double step = maxStep; step >= 2.0; step -= 1.0) {
+            Vec3d p = from.add(dir.multiply(step));
+            for (int dy : new int[]{0, 1, -1, 2, -2, 3, -3}) {
+                BlockPos feet = BlockPos.ofFloored(p.x, from.y + dy, p.z);
+                Vec3d at = Vec3d.ofBottomCenter(feet);
+                if (world.getBlockState(feet.down()).isSolidBlock(world, feet.down())
+                    && world.isSpaceEmpty(this.knocker, this.knocker.getDimensions(this.knocker.getPose()).getBoxAt(at))) {
+                    return at;
+                }
+            }
+        }
+        return null;
     }
 
     private static KnockerNav.Place findPlace(String norm) {
@@ -529,6 +594,22 @@ public class KnockerNav {
         final TagKey<Structure> tag;
         final String name;
         final String[] stems;
+
+        static KnockerNav.Place byId(String id) {
+            if (id == null || id.isBlank()) {
+                return null;
+            }
+            String s = id.trim().toLowerCase(java.util.Locale.ROOT);
+            for (KnockerNav.Place p : values()) {
+                if (p.name().equalsIgnoreCase(s)) {
+                    return p;
+                }
+            }
+            if (s.startsWith("сел") || s.startsWith("village")) {
+                return VILLAGE;
+            }
+            return findPlace(KnockerMessages.normalize(s));
+        }
 
         private Place(TagKey<Structure> tag, String name, String[] stems) {
             this.tag = tag;

@@ -92,6 +92,7 @@ public class AiKnocker implements ModInitializer {
             server = srv;
             KnockerMemoryStore.clearCache();
             KnockerAISetup.onServerStarted(srv);
+            com.theneru.knocker.ai.AiClient.ping();
         });
         ServerLifecycleEvents.SERVER_STOPPED.register((ServerStopped)srv -> {
             server = null;
@@ -194,6 +195,15 @@ public class AiKnocker implements ModInitializer {
                                 }
                             }))
                     );
+                    dispatcher.register((LiteralArgumentBuilder)CommandManager.literal("knockerdiag").executes(context -> {
+                        ServerCommandSource source = (ServerCommandSource)context.getSource();
+                        com.theneru.knocker.ai.AiClient.ping().thenRun(() -> source.getServer().execute(() -> {
+                            for (String line : com.theneru.knocker.ai.AiDiagnostics.lines()) {
+                                source.sendFeedback(() -> Text.literal(line), false);
+                            }
+                        }));
+                        return 1;
+                    }));
                     dispatcher.register((LiteralArgumentBuilder)CommandManager.literal("knockermemory").executes(context -> {
                         ServerPlayerEntity player = ((ServerCommandSource)context.getSource()).getPlayer();
                         if (player == null) {

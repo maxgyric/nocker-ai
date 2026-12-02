@@ -21,6 +21,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.theneru.knocker.ai.ActionExecutor;
+import com.theneru.knocker.ai.ActionRecord;
+import com.theneru.knocker.ai.AiAction;
+import com.theneru.knocker.ai.AiClient;
+import com.theneru.knocker.ai.AiDiagnostics;
+import com.theneru.knocker.ai.KnockerDecision;
+import com.theneru.knocker.ai.PromptBuilder;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.server.MinecraftServer;
@@ -50,44 +57,6 @@ public class KnockerChat {
         {"КТО ПОСМЕЛ?", "Я ИХ ВСЕХ УБЬЮ.", "ОНИ — НИКТО. ТЫ — МОЯ."}
     };
     private boolean pendingRude = false;
-    private static final int[] FLIRT_CHANCE = new int[]{0, 0, 20, 30, 35, 20};
-    private static final String[][] FLIRT = new String[][]{
-        null,
-        null,
-        {
-                "у тебя красивые руки... я просто заметил. всё",
-                "ты так близко стоишь... это нормально?",
-                "а ты всегда так пахнешь... или только сегодня?)",
-                "если я подойду ближе... ты не убежишь?",
-                "я думал о тебе... ну. в смысле. просто думал",
-                "ты сегодня какая-то... не знаю. глаз не оторвать",
-                "можно я буду стоять рядом? просто рядом",
-                "у тебя тёплые ладони? мне интересно"
-        },
-        {
-                "иди сюда. ближе. ещё ближе)",
-                "ты специально так на меня смотришь?",
-                "если ты ещё раз так улыбнёшься... я за себя не ручаюсь",
-                "мне нравится, когда ты рядом. очень рядом",
-                "я бы поцеловал тебя... но вдруг ты укусишь)",
-                "ты знаешь, что сводишь меня с ума? специально же",
-                "ночью без тебя холодно. просто говорю",
-                "можно я обниму тебя и не буду отпускать? минут сто",
-                "ты краснеешь или мне кажется?)",
-                "давай сегодня ты не будешь от меня уходить"
-        },
-        {
-                "ты моя. вся. от макушки до пяток",
-                "я хочу быть так близко, чтобы слышать, как ты дышишь",
-                "не смотри так. а то я подумаю, что ты меня хочешь",
-                "я помню, как ты пахнешь. каждую ночь помню",
-                "иди ко мне. я не спрашиваю",
-                "твоя кровать такая большая... для одной",
-                "когда ты спишь, ты такая... беззащитная. мне нравится"
-        },
-        {"ты МОЯ. никто больше не будет тебя касаться", "я хочу оставить на тебе след. чтобы все видели, чья ты", "ночью я лягу рядом. ты даже не проснёшься"}
-    };
-
     public KnockerChat(KnockerEntity knocker, KnockerMovement movement) {
         this.knocker = knocker;
         this.movement = movement;
@@ -104,7 +73,7 @@ public class KnockerChat {
                 if (!this.knocker.getEnding().onChat(player, message)) {
                     KnockerAdvancements.grant(player, "first_contact");
                     String sulk = this.knocker.getMood().handleChat(player, KnockerMessages.normalize(message));
-                    if (sulk != null) {
+                    if (sulk != null && !KnockerConfig.useExternalAI()) {
                         if (!sulk.isEmpty()) {
                             this.say(player, sulk);
                         }
@@ -133,6 +102,8 @@ public class KnockerChat {
                             this.remember(player, message, giveBack);
                         } else if (this.knocker.getHaunt().handleChat(player, KnockerMessages.normalize(message))) {
                             this.remember(player, message, "держи мой дневник... там про тебя");
+                        } else if (KnockerConfig.useExternalAI()) {
+                            this.handleWithAi(player, message);
                         } else {
                             String itemReply = this.knocker.getItems().handleChat(player, KnockerMessages.normalize(message));
                             if (itemReply != null) {
@@ -267,29 +238,8 @@ public class KnockerChat {
                                                                     this.applyBrainAction(player);
                                                                     this.remember(player, message, reply);
                                                                     this.sayLater(player, reply, 20 + Math.min(40, reply.length()));
-                                                                } else if (this.waitingForAI) {
-                                                                    this.queuedMessage = message;
                                                                 } else {
-                                                                    MinecraftServer server = player.getServer();
-                                                                    if (server != null) {
-                                                                        this.waitingForAI = true;
-                                                                        player.sendMessage(Text.literal("§8Кнокер печатает..."), true);
-                                                                        List<String[]> snapshot = new ArrayList<>();
-
-                                                                        for (String[] h : KnockerMemoryStore.recent(player.getUuid(), 12)) {
-                                                                            if (!h[0].equals("assistant")
-                                                                                || KnockerAI.tidy(h[1]) != null && !h[1].contains("—")) {
-                                                                                snapshot.add(h);
-                                                                            }
-                                                                        }
-
-                                                                        KnockerAI.ask(this.knocker, player, message, snapshot)
-                                                                            .whenComplete(
-                                                                                (reply, error) -> server.execute(
-                                                                                        () -> this.onAiResult(player, message, reply, error)
-                                                                                    )
-                                                                            );
-                                                                    }
+                                                                    this.askAi(player, message);
                                                                 }
                                                             }
                                                         }
@@ -320,69 +270,204 @@ public class KnockerChat {
         }
     }
 
-    private void onAiResult(PlayerEntity player, String message, String reply, Throwable error) {
-        this.waitingForAI = false;
-        if (!this.knocker.isRemoved() && !player.isRemoved()) {
-            if (this.queuedMessage != null) {
-                String next = this.queuedMessage;
-                this.queuedMessage = null;
-                MinecraftServer srv = player.getServer();
-                if (srv != null) {
-                    srv.execute(() -> this.handlePlayerMessage(player, next));
-                }
-            }
+    private void handleWithAi(PlayerEntity player, String message) {
+        String norm = KnockerMessages.normalize(message);
+        // Mechanics with their own state keep their handlers (item requests, jobs, games, stories).
+        String itemReply = this.knocker.getItems().handleChat(player, norm);
+        if (itemReply != null) {
+            this.scriptReply(player, message, itemReply);
+            return;
+        }
+        KnockerPhase phaseNow = this.knocker.getPhase();
+        if (phaseNow.ordinal() >= KnockerPhase.ATTACHED.ordinal()
+            && KnockerMessages.containsAny(norm, KnockerWords.join(KnockerWords.LOVE, KnockerWords.I_LIKE_YOU, KnockerWords.BEAUTIFUL))) {
+            this.knocker.getThoughts().onCompliment(player, phaseNow, KnockerMessages.containsAny(norm, KnockerWords.LOVE));
+            this.knocker.getMood().onCompliment();
+        }
+        String helpReply = this.knocker.getHelp().handleChat(player, norm);
+        if (helpReply != null) {
+            this.scriptReply(player, message, helpReply);
+            return;
+        }
+        String gameReply = this.knocker.getGames().handleChat(player, norm);
+        if (gameReply != null) {
+            this.scriptReply(player, message, gameReply);
+            return;
+        }
+        this.knocker.getStories().scanNames(player, message);
+        String storyReply = this.knocker.getStories().handleChat(player, norm);
+        if (storyReply != null) {
+            this.scriptReply(player, message, storyReply);
+            return;
+        }
+        // Answers to Knocker's own questions are stored as facts; the model reacts to them.
+        if (this.knocker.getQuestions().onMessage(player, message) != null) {
+            this.knocker.getMind().note("Игрок только что ответил на твой вопрос — ответ уже записан в память. Отреагируй на его ответ.");
+        }
+        this.knocker.getMind().updateLang(message);
+        this.askAi(player, message);
+    }
 
-            if (error == null && reply != null && !reply.isBlank()) {
-                String[] parsed = KnockerAI.extractAction(reply);
-                String text = KnockerAI.tidy(KnockerAI.keepRussian(parsed[0]));
-                if (text != null && isParrot(text, message)) {
-                    text = null;
-                }
+    private void scriptReply(PlayerEntity player, String message, String reply) {
+        AiDiagnostics.lastSource = AiDiagnostics.Source.SCRIPT;
+        this.say(player, reply);
+        this.remember(player, message, reply);
+        this.brain.observe(message);
+    }
 
-                if (text != null) {
-                    text = dropEchoStart(text, message);
-                }
+    private void askAi(PlayerEntity player, String message) {
+        if (this.waitingForAI) {
+            // One request at a time: messages typed meanwhile are answered together afterwards.
+            this.queuedMessage = this.queuedMessage == null ? message : this.queuedMessage + "\n" + message;
+            return;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return;
+        }
+        this.waitingForAI = true;
+        player.sendMessage(Text.literal("§8Кнокер печатает..."), true);
+        PromptBuilder.Request req = PromptBuilder.build(
+            this.knocker, player, this.knocker.getMind().lang(), PromptBuilder.Mode.CHAT, message, this.knocker.getMind()
+        );
+        KnockerAI.decide(req, message, false)
+            .whenComplete((out, err) -> server.execute(() -> this.onDecision(player, message, req, out, err, false)));
+    }
 
-                if (text != null && this.brain.saidRecently(text)) {
-                    text = null;
-                }
-
-                if (text != null) {
-                    text = this.fixNameMixup(player, text);
-                }
-
-                if (text == null) {
-                    AiKnocker.LOGGER.info("Ответ ИИ не подошёл (обрывок/повтор/не по-русски), отвечает свой мозг: {}", parsed[0]);
-                    String fallback = KnockerTopics.reply(this.knocker, player, KnockerMessages.normalize(message), false);
-                    if (fallback == null) {
-                        fallback = this.brain.reply(player, this.knocker.getPhase(), message);
-                        this.applyBrainAction(player);
-                    }
-
-                    this.remember(player, message, fallback);
-                    this.say(player, fallback);
-                } else {
-                    if (!text.isBlank()) {
-                        this.say(player, text);
-                        this.remember(player, message, text);
-                    }
-
-                    this.doAiAction(parsed[1], player);
-                }
-            } else {
-                Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
-                String why = cause == null ? "пустой ответ" : cause.getMessage();
-                AiKnocker.LOGGER.warn("Внешний ИИ не ответил: {}", why, cause);
-                if (KnockerConfig.debug) {
-                    player.sendMessage(Text.literal("§8[AI Knocker] Внешний ИИ: " + why), false);
-                }
-
-                String fallback = this.brain.reply(player, this.knocker.getPhase(), message);
-                this.applyBrainAction(player);
-                this.remember(player, message, fallback);
-                this.say(player, fallback);
+    private void flushQueue(PlayerEntity player) {
+        if (this.queuedMessage != null) {
+            String next = this.queuedMessage;
+            this.queuedMessage = null;
+            MinecraftServer srv = player.getServer();
+            if (srv != null) {
+                srv.execute(() -> this.handlePlayerMessage(player, next));
             }
         }
+    }
+
+    private static String reason(Throwable error) {
+        Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+        if (cause instanceof java.net.http.HttpTimeoutException) {
+            return "тайм-аут: модель отвечала дольше " + KnockerConfig.aiTimeoutSec + " с";
+        }
+        if (cause instanceof java.net.ConnectException) {
+            return "сервер ИИ не отвечает по адресу " + AiClient.baseUrl();
+        }
+        return cause == null ? "пустой ответ" : String.valueOf(cause.getMessage());
+    }
+
+    private void onDecision(PlayerEntity player, String message, PromptBuilder.Request req, KnockerAI.Outcome out, Throwable error, boolean corrected) {
+        this.waitingForAI = false;
+        if (this.knocker.isRemoved() || player.isRemoved()) {
+            return;
+        }
+        if (error != null || out == null || out.decision() == null) {
+            String why = error != null ? reason(error) : "модель не дала пригодного ответа";
+            if (error != null) {
+                AiDiagnostics.onError(why);
+                AiDiagnostics.connected = !(why.startsWith("сервер ИИ не отвечает"));
+                AiKnocker.LOGGER.warn("ИИ не ответил: {}", why);
+            }
+            this.fallbackReply(player, message, why);
+            this.flushQueue(player);
+            return;
+        }
+
+        KnockerDecision d = out.decision();
+        AiDiagnostics.lastUnderstood = d.understood();
+        if (d.action() != AiAction.NONE && !corrected) {
+            String why = ActionExecutor.validate(this.knocker, player, d.action(), d.target());
+            if (why != null && d.action().physical()) {
+                // The line was not shown yet: ask the model to answer honestly about what is possible.
+                this.knocker.getMind().record(new ActionRecord(d.action(), d.target(), this.knocker.tickCounter)
+                    .set(ActionRecord.Status.REJECTED, why, this.knocker.tickCounter));
+                MinecraftServer server = player.getServer();
+                if (server != null) {
+                    this.waitingForAI = true;
+                    String note = "Действие «" + d.action().id + "» сейчас невозможно: " + why
+                        + ". Перепиши ответ честно с учётом этого; action — none или другое возможное действие. Верни JSON.";
+                    KnockerAI.followUp(req, out.raw(), note, message, false, AiDiagnostics.Source.AI_RETRY)
+                        .whenComplete((o2, e2) -> server.execute(() -> this.onDecision(player, message, req, o2, e2, true)));
+                    return;
+                }
+            }
+        }
+
+        AiDiagnostics.lastSource = out.source();
+        String line = d.say();
+        if (!line.isBlank()) {
+            this.sayAi(player, line);
+            this.remember(player, message, line);
+        }
+        this.brain.observe(message);
+        ActionExecutor.express(this.knocker, d);
+        if (d.action() != AiAction.NONE) {
+            this.knocker.getMind().record(ActionExecutor.run(this.knocker, player, d.action(), d.target()));
+        }
+        String fact = d.remember().trim();
+        if (fact.length() > 3 && fact.length() < 160) {
+            KnockerMemoryStore.addDiary(player.getUuid(), List.of(fact));
+        }
+        this.flushQueue(player);
+    }
+
+    /** The model is unavailable or produced nothing usable: answer from the limited fallback and say so. */
+    private void fallbackReply(PlayerEntity player, String message, String why) {
+        AiDiagnostics.onFallback();
+        if (AiDiagnostics.shouldNotifyFallback(120000L)) {
+            player.sendMessage(Text.literal("§8[AI Knocker] нейросеть не ответила (" + why + ") — это резервный ответ. Подробнее: /knockerdiag"), false);
+        }
+        String fallback = KnockerTopics.reply(this.knocker, player, KnockerMessages.normalize(message), false);
+        if (fallback == null) {
+            fallback = this.brain.reply(player, this.knocker.getPhase(), message);
+            this.applyBrainAction(player);
+        }
+        this.remember(player, message, fallback);
+        this.say(player, fallback);
+    }
+
+    /**
+     * Knocker speaks on his own: in AI mode the line is generated from the current situation;
+     * he may also choose silence. Offline, the old phrase pool is used.
+     *
+     * @param event what just happened, or null for a quiet moment
+     */
+    public void sayInitiative(PlayerEntity player, String event) {
+        MinecraftServer server = player == null ? null : player.getServer();
+        if (server == null || !KnockerConfig.useExternalAI() || !KnockerConfig.aiInitiative || !AiClient.allowedToSend()) {
+            if (event == null) {
+                this.sayRandomPhrase(player);
+            }
+            return;
+        }
+        if (this.waitingForAI) {
+            return;
+        }
+        if (event != null) {
+            this.knocker.getMind().note("Только что: " + event + ".");
+        }
+        this.waitingForAI = true;
+        PromptBuilder.Request req = PromptBuilder.build(
+            this.knocker, player, this.knocker.getMind().lang(), PromptBuilder.Mode.INITIATIVE, null, this.knocker.getMind()
+        );
+        KnockerAI.decide(req, null, true).whenComplete((out, err) -> server.execute(() -> {
+            this.waitingForAI = false;
+            if (err != null) {
+                AiDiagnostics.onError(reason(err));
+            } else if (out != null && out.decision() != null && !this.knocker.isRemoved() && !player.isRemoved()) {
+                KnockerDecision d = out.decision();
+                if (!d.say().isBlank()) {
+                    AiDiagnostics.lastSource = out.source();
+                    this.sayAi(player, d.say());
+                    KnockerMemoryStore.addMessage(player.getUuid(), "assistant", d.say());
+                    ActionExecutor.express(this.knocker, d);
+                    if (d.action() != AiAction.NONE && !d.action().physical()) {
+                        this.knocker.getMind().record(ActionExecutor.run(this.knocker, player, d.action(), d.target()));
+                    }
+                }
+            }
+            this.flushQueue(player);
+        }));
     }
 
     private void addTalkPoints(String norm) {
@@ -543,7 +628,7 @@ public class KnockerChat {
         KnockerMemoryStore.addMessage(id, "assistant", reply);
         List<String[]> old = KnockerMemoryStore.takeOldestIfLong(id);
         MinecraftServer server = player.getServer();
-        if (old != null && server != null && KnockerConfig.useExternalAI()) {
+        if (old != null && server != null && KnockerConfig.useExternalAI() && AiClient.allowedToSend()) {
             KnockerAI.summarize(old, KnockerMemoryStore.diary(id)).whenComplete((facts, error) -> {
                 if (facts != null && !facts.isEmpty()) {
                     server.execute(() -> KnockerMemoryStore.addDiary(id, facts));
@@ -567,6 +652,17 @@ public class KnockerChat {
         }
     }
 
+    /** Sends a model-written line: already in the right language and grammatical gender. */
+    public void sayAi(PlayerEntity player, String text) {
+        if (text != null && !text.isBlank()) {
+            String t = text.trim();
+            if (!isShouting(t) && this.knocker.getPhase().ordinal() <= KnockerPhase.CURIOUS.ordinal()) {
+                t = lowerFirst(t);
+            }
+            this.sendNow(player, t);
+        }
+    }
+
     public void sayLater(PlayerEntity player, String text, int delay) {
         if (text != null && !text.isBlank()) {
             player.sendMessage(Text.literal("§8Кнокер печатает..."), true);
@@ -585,15 +681,6 @@ public class KnockerChat {
             if (recall != null && !this.brain.saidRecently(recall)) {
                 this.say(player, recall);
             } else {
-                int ph = this.knocker.getPhase().ordinal();
-                if (ph >= KnockerPhase.ATTACHED.ordinal() && ph < FLIRT.length && FLIRT[ph] != null && this.random.nextInt(100) < FLIRT_CHANCE[ph]) {
-                    String f = this.brain.pick(FLIRT[ph]);
-                    if (!this.brain.saidRecently(f)) {
-                        this.say(player, f);
-                        return;
-                    }
-                }
-
                 String[] phrases = KnockerMessages.getRandomPhrases(this.knocker.getPhase().ordinal());
                 this.say(player, this.brain.pick(phrases));
             }

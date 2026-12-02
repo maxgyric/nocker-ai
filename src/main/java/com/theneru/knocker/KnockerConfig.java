@@ -49,6 +49,15 @@ public final class KnockerConfig {
     public static double questionMax = 8.0;
     public static boolean voiceEnabled = true;
     public static int voiceRadius = 32;
+    public static String aiProvider = "auto";
+    public static int aiNumCtx = 8192;
+    public static int aiMaxTokens = 320;
+    public static double aiTemperature = 0.7;
+    public static int aiTimeoutSec = 45;
+    public static String replyLanguage = "auto";
+    public static boolean aiInitiative = true;
+    public static boolean aiExternalConsent = false;
+    private static final String AI_V2_TEMPLATE = "\n# ===== ИИ 2.0 =====\n# Модель меняется строкой model= выше (любая модель из `ollama list`, например gemma3:4b или qwen2.5:7b).\n# ai_provider: auto = определить по адресу, ollama = родной API Ollama, openai = OpenAI-совместимый API\nai_provider=auto\n# размер контекста в токенах (больше = лучше память разговора, но больше видеопамяти)\nai_num_ctx=8192\n# максимум токенов в ответе модели (ответ в JSON, поэтому с запасом)\nai_max_tokens=320\n# 0.0 = предсказуемо, 1.0 = разнообразно\nai_temperature=0.7\n# сколько секунд ждать ответа\nai_timeout=45\n# язык ответов: auto = как пишет игрок, ru, uk\nreply_language=auto\n# true = в тишине Кнокер сам иногда что-то говорит, и эти реплики тоже пишет нейросеть\nai_initiative=true\n# Внешний API (не localhost): история чата уйдёт на чужой сервер только при ai_external_consent=true\nai_external_consent=false\n";
     public static boolean voiceShowText = true;
     private static final String VOICE_TEMPLATE = "#\n# ===== ГОЛОС (нужен мод Simple Voice Chat) =====\n# распознавание речи: модель Vosk распакуй в папку config/aiknocker_vosk\nvoice_enabled=true\n# с какого расстояния он слышит тебя (блоков)\nvoice_radius=32\n# показывать в чате серым, что он расслышал\nvoice_show_text=true\n";
     private static final String FILE_NAME = "aiknocker.properties";
@@ -127,7 +136,7 @@ public final class KnockerConfig {
         return switch (var0) {
             case "offline" -> false;
             case "api" -> true;
-            default -> !apiKey.isBlank();
+            default -> !apiKey.isBlank() || com.theneru.knocker.ai.AiClient.isLocal();
         };
     }
 
@@ -188,6 +197,17 @@ public final class KnockerConfig {
             voiceEnabled = Boolean.parseBoolean(p.getProperty("voice_enabled", "true").trim());
             voiceRadius = (int)num(p, "voice_radius", 32.0);
             voiceShowText = Boolean.parseBoolean(p.getProperty("voice_show_text", "true").trim());
+            aiProvider = p.getProperty("ai_provider", "auto").trim().toLowerCase();
+            aiNumCtx = (int)Math.max(2048.0, num(p, "ai_num_ctx", 8192.0));
+            aiMaxTokens = (int)Math.max(64.0, num(p, "ai_max_tokens", 320.0));
+            aiTemperature = Math.max(0.0, Math.min(1.5, num(p, "ai_temperature", 0.7)));
+            aiTimeoutSec = (int)Math.max(5.0, num(p, "ai_timeout", 45.0));
+            replyLanguage = p.getProperty("reply_language", "auto").trim().toLowerCase();
+            aiInitiative = !"false".equalsIgnoreCase(p.getProperty("ai_initiative", "true").trim());
+            aiExternalConsent = "true".equalsIgnoreCase(p.getProperty("ai_external_consent", "false").trim());
+            if (!p.containsKey("ai_num_ctx")) {
+                Files.writeString(path, AI_V2_TEMPLATE, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+            }
             if (!p.containsKey("random_phrase_min")) {
                 Files.writeString(
                     path,

@@ -87,7 +87,17 @@ public final class KnockerAISetup {
                 runAsync(() -> {
                     if (ping()) {
                         status = "Ollama найдена";
-                        install();
+                        if (hasModel(KnockerConfig.model) || hasModel()) {
+                            // Existing server and model: just use them, no reinstall, no download.
+                            useModel();
+                            broadcast("§5[AI Knocker] §fНайдена Ollama с моделью " + KnockerConfig.model + ". Кнокер думает сам.");
+                        } else {
+                            MinecraftServer srv0 = server;
+                            if (srv0 != null) {
+                                // A model download is several gigabytes: ask first.
+                                srv0.execute(() -> ask(player));
+                            }
+                        }
                     } else {
                         MinecraftServer srv = server;
                         if (srv != null) {
@@ -176,7 +186,7 @@ public final class KnockerAISetup {
                     }
                 }
 
-                if (!hasModel()) {
+                if (!hasModel(KnockerConfig.model) && !hasModel()) {
                     pullModel();
                 }
 
@@ -335,7 +345,8 @@ public final class KnockerAISetup {
     private static void useModel() {
         KnockerConfig.save("api_key", "ollama");
         KnockerConfig.save("api_url", "http://127.0.0.1:11434/v1/chat/completions");
-        if (!KnockerConfig.model.equals("knocker") || !hasModel("knocker")) {
+        // 2.0: keep whatever model the player configured if Ollama has it; gemma3:4b only as a fallback.
+        if (!hasModel(KnockerConfig.model)) {
             KnockerConfig.save("model", "gemma3:4b");
         }
 
