@@ -74,4 +74,24 @@ class PlanRulesTest {
         assertFalse(f.ok());
         assertEquals(AiAction.NONE, f.action());
     }
+
+    @Test
+    void followWithDestinationBecomesEscort() {
+        PlanRules.Decision d = PlanRules.decide(AiAction.FOLLOW, "mineshaft", facts(2, true, 6, 30));
+        assertEquals(AiAction.ESCORT, d.action());
+    }
+
+    @Test
+    void lookFromFarIsNoAction() {
+        assertEquals(PlanRules.Verdict.NONE, PlanRules.decide(AiAction.LOOK, "", facts(2, true, 130, 30)).verdict());
+    }
+
+    @Test
+    void calculatorFacts() {
+        assertEquals("17 × 23 = 391", MathFacts.find("сколько будет 17 умножить на 23?").get(0));
+        assertEquals("15 × 4 = 60", MathFacts.find("скільки буде 15 помножити на 4").get(0));
+        assertEquals("7 + 8 = 15", MathFacts.find("7+8").get(0));
+        assertEquals("10 ÷ 4 = 2,5", MathFacts.find("10 разделить на 4").get(0));
+        assertTrue(MathFacts.find("привет, как дела").isEmpty());
+    }
 }

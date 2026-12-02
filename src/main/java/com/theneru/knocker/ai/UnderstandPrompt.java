@@ -19,6 +19,10 @@ public final class UnderstandPrompt {
         kind — тип сообщения: question, request, statement, greeting, farewell, feelings, compliment, joke, insult, apology, answer, other.
         action — действие в игре, которое игрок ПРОСИТ Кнокера сделать сейчас. Если игрок ни о чём не просит (спрашивает, рассказывает, шутит, здоровается) — none. Если просит НЕ делать что-то («не подходи», «не ходи за мной») — give_space или stop.
         target — только для escort: village, mineshaft, portal, ship или home. Иначе пустая строка.
+        Если игрок соглашается на предложение Кнокера куда-то его отвести или проводить — action escort и target этого места.
+        Вопросы «где ты?», «ты рядом?», «ты меня видишь?» — это вопросы, action none.
+        look — только если игрок просит посмотреть НА НЕГО самого. «Смотри, какой закат» — это рассказ, action none.
+        Слова из Minecraft: Незер (адское измерение, не «озеро»), Энд (Край), Верхний мир, портал, крипер, эндермен, зомби, скелет, алмазы, шахта, деревня.
 
         Действия:
         come — подойти к игроку
@@ -45,6 +49,8 @@ public final class UnderstandPrompt {
         «не подходи ко мне» → {"meaning": "игрок просит Кнокера не приближаться", "kind": "request", "action": "give_space", "target": ""}
         «сколько будет 12 плюс 5» → {"meaning": "игрок спрашивает, сколько будет 12 + 5", "kind": "question", "action": "none", "target": ""}
         «я нашла пещеру» → {"meaning": "игрок рассказывает, что нашёл пещеру", "kind": "statement", "action": "none", "target": ""}
+        «ты рядом?» → {"meaning": "игрок спрашивает, близко ли Кнокер", "kind": "question", "action": "none", "target": ""}
+        «ты был в Энде?» → {"meaning": "игрок спрашивает, бывал ли Кнокер в Энде", "kind": "question", "action": "none", "target": ""}
         """;
 
     private UnderstandPrompt() {

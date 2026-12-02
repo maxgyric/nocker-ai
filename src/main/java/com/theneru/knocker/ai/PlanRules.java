@@ -26,7 +26,15 @@ public final class PlanRules {
 
     public static Decision decide(AiAction a, String target, Facts f) {
         if (a == null || a == AiAction.NONE) {
-            return new Decision(Verdict.NONE, AiAction.NONE, AiAction.NONE, "", "", false);
+            return none();
+        }
+        // "Follow me to the mine" is an escort when a destination is named.
+        if (a == AiAction.FOLLOW && target != null && !target.isBlank()) {
+            a = AiAction.ESCORT;
+        }
+        // Turning to look only makes sense when the player is in sight range.
+        if (a == AiAction.LOOK && (!f.sameDimension() || f.away() || f.distance() > 48.0F)) {
+            return none();
         }
         if (f.endingActive()) {
             return impossible(a, target, "сейчас происходят события концовки");
@@ -103,8 +111,8 @@ public final class PlanRules {
                 String how = d.cautious() ? " (осторожно: остановишься в нескольких шагах, ближе пока не подходишь)" : "";
                 yield "ты согласился и УЖЕ делаешь это: " + what + how + (outcome == null || outcome.isEmpty() ? "" : " — " + outcome) + ". Скажи об этом как о том, что происходит прямо сейчас.";
             }
-            case REFUSE -> "ты отказываешься (" + d.requested().description + "), потому что " + d.reason() + ". Откажи по-своему и коротко объясни причину.";
-            case IMPOSSIBLE -> "ты не можешь это сделать (" + d.requested().description + "): " + d.reason() + ". Честно скажи об этом.";
+            case REFUSE -> "ты НЕ будешь (" + d.requested().description + "). Причина: " + d.reason() + ". Скажи, что не будешь, и назови эту причину своими словами.";
+            case IMPOSSIBLE -> "ты НЕ можешь (" + d.requested().description + "). Причина: " + d.reason() + ". Честно скажи, что не можешь, и назови причину.";
         };
     }
 
@@ -128,6 +136,10 @@ public final class PlanRules {
             case HOLD_HAND -> "взять его за руку";
             default -> "сделать то, что он просит";
         };
+    }
+
+    private static Decision none() {
+        return new Decision(Verdict.NONE, AiAction.NONE, AiAction.NONE, "", "", false);
     }
 
     private static Decision refuse(AiAction a, String target, String reason) {

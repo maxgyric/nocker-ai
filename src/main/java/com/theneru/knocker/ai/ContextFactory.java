@@ -46,8 +46,26 @@ public final class ContextFactory {
 
         return new PromptContext(
             phase, stage, playerName(k, player), genderRule(player), mind.lang(), pers.describe(), reveal,
-            memory(k, player, mind), now, KnockerMemoryStore.summary(player.getUuid()), window(player)
+            memory(k, player, mind), now, keyFacts(k, player, mind), KnockerMemoryStore.summary(player.getUuid()), window(player)
         );
+    }
+
+    /** Short facts repeated at the very end of the request, where a small model attends most. */
+    static List<String> keyFacts(KnockerEntity k, PlayerEntity player, KnockerMind mind) {
+        List<String> f = new ArrayList<>();
+        if (k.isAway()) {
+            f.add("ты сейчас далеко, бродишь сам по себе — ты НЕ рядом с игроком");
+        } else if (!WorldSnapshot.sameDimension(k, player)) {
+            f.add("ты в другом измерении (" + WorldSnapshot.dimensionName(k.getWorld().getRegistryKey()) + ") — ты НЕ рядом с игроком");
+        } else {
+            int d = Math.round(k.distanceTo(player));
+            String how = d <= 4 ? "совсем рядом" : d <= 16 ? "недалеко" : d <= 48 ? "на расстоянии" : "далеко, НЕ рядом";
+            f.add("ты в " + d + " блоках от игрока (" + how + ")" + (k.canSee(player) ? ", видишь его" : ", не видишь его"));
+        }
+        f.add("лично ты бывал только в: " + mind.visitedDimensions());
+        long t = player.getWorld().getTimeOfDay() % 24000L;
+        f.add("сейчас " + (t < 1000 || t >= 23000 ? "рассвет" : t < 11000 ? "день" : t < 13000 ? "вечер" : "ночь"));
+        return f;
     }
 
     public static PlanRules.Facts facts(KnockerEntity k, PlayerEntity player, KnockerMind mind) {

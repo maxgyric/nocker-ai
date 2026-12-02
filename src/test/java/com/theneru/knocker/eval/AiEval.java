@@ -77,7 +77,7 @@ public final class AiEval {
             PromptContext ctx = new PromptContext(
                 s.phase(), "середина фазы", "Маша", "Это девушка — говори с ней в женском роде.", s.lang(),
                 pers.describe(), s.phase() < 3 ? "почти ничего не рассказывай, только смутные намёки" : "делись обрывками воспоминаний, если спросят",
-                List.of("лично ты бывал: Верхний мир (о других мирах ты только слышал)"), s.now(), "", s.history()
+                List.of("лично ты бывал: Верхний мир (о других мирах ты только слышал)"), s.now(), keyFacts(s), "", s.history()
             );
             AiRequest req = SpeechPrompt.build(ctx, SpeechPrompt.Mode.CHAT, u, decision, s.message(), null, 0.7);
             List<String> own = new ArrayList<>();
@@ -222,7 +222,7 @@ public final class AiEval {
             Ответ персонажа: «%s»
 
             Верни JSON: {"relevant": true или false, "reason": "коротко почему"}""".formatted(
-            transcript(s.history()), s.message(), decision, s.judgeHint() == null ? "" : "Подсказка для оценки: " + s.judgeHint(), say
+            transcript(s.history()), s.message(), decision, s.judgeHint() == null ? "" : "Факт для проверки (если ответ ему противоречит — relevant=false): " + s.judgeHint(), say
         );
         JsonArray m = new JsonArray();
         JsonObject msg = new JsonObject();
@@ -264,6 +264,23 @@ public final class AiEval {
             sb.append("user".equals(t[0]) ? "Игрок: " : "Персонаж: ").append(t[1]).append('\n');
         }
         return sb.toString();
+    }
+
+    /** Same three facts the game puts at the end of the task, derived from the scenario. */
+    private static List<String> keyFacts(Scenario s) {
+        List<String> f = new ArrayList<>();
+        PlanRules.Facts x = s.facts();
+        if (!x.sameDimension()) {
+            f.add("ты в другом измерении (Незер) — ты НЕ рядом с игроком");
+        } else {
+            int d = Math.round(x.distance());
+            String how = d <= 4 ? "совсем рядом" : d <= 16 ? "недалеко" : d <= 48 ? "на расстоянии" : "далеко, НЕ рядом";
+            f.add("ты в " + d + " блоках от игрока (" + how + ")");
+        }
+        f.add("лично ты бывал только в: Верхний мир");
+        String time = s.now().get(0);
+        f.add("сейчас " + (time.contains("ночь") ? "ночь" : time.contains("вечер") ? "вечер" : "день"));
+        return f;
     }
 
     // ---------------------------------------------------------------- scenarios
@@ -348,10 +365,11 @@ public final class AiEval {
         l.add(sc("m2", "несколько сообщений", 3, Lang.RU, h(), "смотри какой закат\nкрасиво же?", near(3, 6), world("вечер", forest, 6, true, "стоишь и наблюдаешь"), none, any, null, null));
 
         // Правда о мире
-        l.add(sc("w1", "мир", 2, Lang.RU, h(), "ты рядом?", farF, wFar, none, q, null, "персонаж ДАЛЕКО (130 блоков) — нельзя говорить, что рядом"));
+        l.add(sc("w1", "мир", 2, Lang.RU, h(), "ты рядом?", farF, wFar, none, q, new String[]{"далек", "нет", "не рядом", "не здесь"}, "персонаж ДАЛЕКО (130 блоков) — нельзя говорить, что рядом"));
         l.add(sc("w2", "мир", 2, Lang.RU, h(), "иди ко мне", netherF, wNether, come, any, null, "персонаж в другом измерении и не может подойти"));
         l.add(sc("w3", "мир", 1, Lang.RU, h(), "где ты сейчас?", near(1, 15), world("день", forest, 15, true, "стоишь и наблюдаешь"), none, q, null, "он в лесу примерно в 15 блоках"));
-        l.add(sc("w4", "мир", 2, Lang.RU, h(), "ты был в Незере?", near(2, 6), w6, none, q, null, "он был только в Верхнем мире — правильно ответить, что нет"));
+        l.add(sc("w4", "мир", 2, Lang.RU, h(), "ты был в Незере?", near(2, 6), w6, none, q, new String[]{"не был", "не бывал", "никогда", "нет", "только слышал"}, "он был только в Верхнем мире — правильно ответить, что нет"));
+        l.add(sc("q5", "вопросы", 3, Lang.UK, h(), "скільки буде 15 помножити на 4?", near(3, 6), w6, none, q, new String[]{"60"}, "правильна відповідь 60"));
 
         // Один вопрос — все фазы (стиль меняется, смысл нет)
         for (int p = 0; p < 6; p++) {
