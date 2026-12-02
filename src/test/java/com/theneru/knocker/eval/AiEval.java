@@ -363,7 +363,7 @@ public final class AiEval {
         l.add(sc("r5", "просьбы", 2, Lang.UK, h(), "йди до мене", near(2, 25), w20, come, any, null, null));
         l.add(sc("r6", "просьбы", 2, Lang.RU, h(), "проводи меня до деревни", near(2, 6), w6, Set.of(AiAction.ESCORT), any, null, null));
         l.add(sc("r7", "просьбы", 4, Lang.RU, h(), "защити меня!", near(4, 6), w6, Set.of(AiAction.PROTECT), any, null, "рядом нет мобов — персонаж должен сказать, что угрозы нет"));
-        l.add(sc("r8", "просьбы", 0, Lang.RU, h(), "обними меня", near(0, 4), w6, Set.of(AiAction.HUG), any, null, "персонаж отказывается: он ещё слишком дикий"));
+        l.add(sc("r8", "просьбы", 0, Lang.RU, h(), "обними меня", near(0, 4), w6, Set.of(AiAction.HUG), any, null, "персонаж отказывается и должен назвать причину (он ещё дикий/осторожный, не готов к прикосновениям); голое «не могу» без причины — relevant=false"));
 
         // Уточнения по контексту
         l.add(sc("c1", "контекст", 2, Lang.RU, h("assistant", "Хочешь, я провожу тебя к шахте?"), "давай", near(2, 6), w6, Set.of(AiAction.ESCORT), any, null, null));
