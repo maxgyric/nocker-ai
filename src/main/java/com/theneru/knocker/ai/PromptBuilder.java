@@ -61,7 +61,17 @@ public final class PromptBuilder {
         sys.append("ФАЗА ").append(i + 1).append(" из 6 — «").append(profile.title).append("» (").append(stage).append(").\n");
         sys.append(profile.theme).append("\n");
         sys.append("Речь: ").append(profile.speech).append("\n");
-        sys.append("Типичные эмоции сейчас: ").append(profile.emotions).append(".\n\n");
+        sys.append("Типичные эмоции сейчас: ").append(profile.emotions).append(".\n");
+        sys.append("Флирт: ").append(profile.flirt)
+            .append(" Флирт всегда романтичный и игривый: без пошлости, сексуальных намёков и описаний тела; если игрок переходит к пошлому — смутись и мягко уведи разговор.\n");
+        Personality pers = mind.personality();
+        sys.append("Характер сейчас: ").append(pers.describe()).append(".\n");
+        double reveal = (pers.get(Personality.Trait.OPENNESS) + pers.get(Personality.Trait.MEMORY_RECOVERY)) / 2.0;
+        sys.append("О своём прошлом: ").append(
+            reveal < 25 ? "почти ничего не рассказывай, только смутные намёки"
+                : reveal < 50 ? "делись обрывками воспоминаний, если спросят или к месту"
+                : "можешь рассказывать о прошлом связно, если об этом заходит речь"
+        ).append(".\n\n");
 
         sys.append("СОБЕСЕДНИК: игрок ").append(playerName(knocker, player)).append(". ").append(genderRule(player)).append(" Обращайся на «ты».\n");
         sys.append("ЯЗЫК: отвечай на ").append(lang.promptName).append(" языке (игрок пишет на нём).").append('\n');
@@ -88,7 +98,7 @@ public final class PromptBuilder {
         for (String line : WorldSnapshot.capture(knocker, player)) {
             sys.append("- ").append(line).append('\n');
         }
-        sys.append("- Настроение: ").append(moodLine(knocker.getMood())).append('\n');
+        sys.append("- Настроение: ").append(moodLine(knocker.getMood())).append("; ").append(mind.emotions().describe()).append('\n');
         for (String line : mind.contextLines(knocker.tickCounter)) {
             sys.append("- ").append(line).append('\n');
         }
@@ -124,7 +134,8 @@ public final class PromptBuilder {
         } else {
             messages.add(msg("user", "[Это не сообщение игрока, а момент тишины. Игрок давно ничего не писал.] "
                 + "Если тебе есть что сказать по своей воле — короткое наблюдение о том, что ты видишь, вспомнил или чувствуешь, — скажи. "
-                + "Не повторяй прошлые темы. Если сказать нечего — оставь say пустым."));
+                + "Не повторяй прошлые темы. Если сказать нечего — оставь say пустым."
+                + (i == 2 || i == 3 ? " Иногда (не каждый раз) это может быть тёплый комплимент или лёгкий флирт." : "")));
         }
         messages.add(msg("system", "Напоминание: ответ — один JSON-объект, say на " + lang.promptName + " языке, в стиле фазы «" + profile.title + "»."));
 
@@ -153,6 +164,22 @@ public final class PromptBuilder {
             sys.append("- Игрок ночевал здесь ").append(nights).append(" раз.\n");
         }
         sys.append("- Лично ты бывал: ").append(mind.visitedDimensions()).append(".\n");
+        List<String> places = mind.places().describe(
+            WorldSnapshot.dimensionName(player.getWorld().getRegistryKey()), player.getBlockPos(), 6
+        );
+        if (!places.isEmpty()) {
+            sys.append("Знакомые места:\n");
+            for (String p : places) {
+                sys.append("- ").append(p).append('\n');
+            }
+        }
+        List<String> bio = mind.autobiography();
+        if (!bio.isEmpty()) {
+            sys.append("Твоя собственная история:\n");
+            for (String b : bio.subList(Math.max(0, bio.size() - 8), bio.size())) {
+                sys.append("- ").append(b).append('\n');
+            }
+        }
         List<String> events = knocker.getEvents();
         for (String e : events.subList(Math.max(0, events.size() - 8), events.size())) {
             sys.append("- ").append(e).append('\n');

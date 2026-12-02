@@ -57,6 +57,65 @@ public class KnockerChat {
         {"КТО ПОСМЕЛ?", "Я ИХ ВСЕХ УБЬЮ.", "ОНИ — НИКТО. ТЫ — МОЯ."}
     };
     private boolean pendingRude = false;
+    /** Offline-only pool (with AI on, the model flirts in its own words). Romantic and playful, never sexual or possessive. */
+    private static final int[] FLIRT_CHANCE = new int[]{0, 10, 25, 35, 30, 20};
+    private static final String[][] FLIRT = new String[][]{
+        null,
+        {
+            "у тебя... приятный голос. это так называется?",
+            "когда ты рядом, тут становится... светлее? странно",
+            "я смотрел, как ты строишь. красиво. и ты... тоже. наверное",
+            "почему, когда ты смеёшься, мне тоже хочется?",
+            "я не знаю, что это за чувство. но оно тёплое"
+        },
+        {
+            "у тебя красивые руки... я просто заметил. всё",
+            "ты так близко стоишь... это нормально?",
+            "если я подойду ближе... ты не убежишь?",
+            "я думал о тебе... ну. в смысле. просто думал",
+            "ты сегодня... не знаю. глаз не оторвать",
+            "можно я буду стоять рядом? просто рядом",
+            "у тебя тёплые ладони? мне интересно",
+            "я запомнил, как ты смеёшься. лучший звук в этом мире",
+            "с тобой даже ночь не такая тёмная",
+            "мне нравится, как ты разговариваешь с курами. я никому не скажу",
+            "когда ты уходишь далеко, я считаю блоки до тебя... это странно, да?",
+            "я хотел сказать что-то умное. но ты смотришь на меня, и всё. забыл"
+        },
+        {
+            "ты специально так на меня смотришь?",
+            "если ты ещё раз так улыбнёшься... я опять забуду, что хотел сказать",
+            "мне нравится, когда ты рядом. очень рядом",
+            "ты знаешь, что сводишь меня с ума? специально же",
+            "можно я тебя обниму? минут сто. ну или двести",
+            "ты краснеешь или мне кажется?)",
+            "давай сегодня посмотрим на закат вместе. я займу лучшее место",
+            "звёзды сегодня красивые. но я почему-то смотрю не на них",
+            "я тренировался говорить комплименты на корове. она не оценила. ты оценишь?",
+            "иногда я забываю, что я сущность из тумана. рядом с тобой — особенно",
+            "если бы у меня было сердце... оно бы стучало громче, чем я в двери",
+            "ты — единственная дверь, которая мне открылась"
+        },
+        {
+            "у тебя глаза как фонари в тумане. я иду на них",
+            "холод внутри меня отступает, когда ты рядом. странно, правда?",
+            "в голове стучит... но твой голос громче. говори ещё",
+            "вода зовёт меня вниз. а ты — наверх",
+            "если я начну исчезать — подержи меня за руку, ладно?",
+            "рядом с тобой пахнет хлебом и дождём. мои любимые вещи",
+            "даже тени расступаются, когда ты смеёшься",
+            "я забываю, как утонул, когда ты рядом"
+        },
+        {
+            "всё вокруг лжёт... ты ведь не исчезнешь, как всё остальное?",
+            "мир трещит по швам, а я думаю о том, как ты смеёшься",
+            "если это сон — я не хочу просыпаться. а если нет — тем более",
+            "в моей голове сто голосов. я слушаю только твой",
+            "держись рядом... не потому что я требую. просто так светлее",
+            "даже сейчас... ты красивее любого заката, что я видел"
+        }
+    };
+
     public KnockerChat(KnockerEntity knocker, KnockerMovement movement) {
         this.knocker = knocker;
         this.movement = movement;
@@ -400,6 +459,11 @@ public class KnockerChat {
             this.remember(player, message, line);
         }
         this.brain.observe(message);
+        this.knocker.getMind().onConversation(KnockerBrain.isRudeText(message));
+        if (d.emotion() != com.theneru.knocker.ai.Emotion.CALM) {
+            String about = d.understood().isBlank() ? "разговор с игроком" : d.understood();
+            this.knocker.getMind().feel(d.emotion(), 0.3, about.length() > 80 ? about.substring(0, 80) + "…" : about);
+        }
         ActionExecutor.express(this.knocker, d);
         if (d.action() != AiAction.NONE) {
             this.knocker.getMind().record(ActionExecutor.run(this.knocker, player, d.action(), d.target()));
@@ -681,6 +745,15 @@ public class KnockerChat {
             if (recall != null && !this.brain.saidRecently(recall)) {
                 this.say(player, recall);
             } else {
+                int ph = this.knocker.getPhase().ordinal();
+                if (FLIRT[ph] != null && this.random.nextInt(100) < FLIRT_CHANCE[ph]) {
+                    String f = this.brain.pick(FLIRT[ph]);
+                    if (!this.brain.saidRecently(f)) {
+                        this.say(player, f);
+                        return;
+                    }
+                }
+
                 String[] phrases = KnockerMessages.getRandomPhrases(this.knocker.getPhase().ordinal());
                 this.say(player, this.brain.pick(phrases));
             }

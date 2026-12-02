@@ -353,6 +353,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
 
                             if (phaseNow > this.lastPhaseSeen) {
                                 this.thoughts.onPhaseUp(player, this.getPhase());
+                                this.mind.onPhaseUp(this.getPhase());
                             }
 
                             if (phaseNow != this.lastPhaseSeen || this.tickCounter % 1200 == 0) {
@@ -417,8 +418,9 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
                                     this.steal.tick();
                                     this.items.tick(player);
                                     if (this.tickCounter >= this.nextRandomPhraseTick) {
+                                        double talkative = 1.6 - this.mind.personality().get(com.theneru.knocker.ai.Personality.Trait.CURIOSITY) / 100.0;
                                         this.nextRandomPhraseTick = this.tickCounter
-                                            + KnockerConfig.ticksBetween(KnockerConfig.randomPhraseMin, KnockerConfig.randomPhraseMax);
+                                            + (int)(KnockerConfig.ticksBetween(KnockerConfig.randomPhraseMin, KnockerConfig.randomPhraseMax) * talkative);
                                         if (this.ticksSinceTalk > 1200 && distToPlayer < 24.0 && this.chat.canSpeakUnprompted(1800)) {
                                             this.chat.sayInitiative(player, null);
                                         }
@@ -528,8 +530,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
                 if (dist < 5.0 && dist > 0.0) {
                     other.setVelocity(dx / dist * 1.5, 0.3, dz / dist * 1.5);
                     other.velocityModified = true;
-                    other.damage(this.getDamageSources().mobAttack(this), 1.0F);
-                    other.sendMessage(Text.literal("§c[Кнокер] §fОтойди от " + player.getName().getString() + ". Она моя."), false);
+                    other.sendMessage(Text.literal("§8...что-то холодное оттолкнуло тебя."), true);
                 }
             }
         }
@@ -541,6 +542,10 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
             if (!bed.equals(this.homePos)) {
                 boolean first = this.homePos == null;
                 this.homePos = bed.toImmutable();
+                this.mind.rememberPlace("дом игрока", this.homePos, "здесь игрок спит", 5);
+                if (first) {
+                    this.mind.autobio("узнал, где дом игрока");
+                }
                 if (first) {
                     this.chat.say(player, "Я запомнил это место...");
                 }
@@ -749,6 +754,9 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
 
     public void onPlayerDied(ServerPlayerEntity player, DamageSource source) {
         KnockerPhase phase = this.getPhase();
+        this.mind.feel(com.theneru.knocker.ai.Emotion.FEAR, 0.6, "игрок погиб у меня на глазах");
+        this.mind.feel(com.theneru.knocker.ai.Emotion.SAD, 0.6, "игрок погиб");
+        this.mind.rememberPlace("место, где погиб игрок", player.getBlockPos(), "игрок погиб здесь", 3);
         String thought = DEATH_THOUGHTS[phase.ordinal()];
         if (thought != null) {
             this.thoughts.force(player, thought, true, phase.ordinal() >= KnockerPhase.LOVE.ordinal() ? 6 : 2);

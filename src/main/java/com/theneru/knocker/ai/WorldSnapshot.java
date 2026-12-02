@@ -95,7 +95,13 @@ public final class WorldSnapshot {
     }
 
     private static String held(ItemStack stack) {
-        return stack.isEmpty() ? "ничего" : Registries.ITEM.getId(stack.getItem()).getPath() + (stack.getCount() > 1 ? " ×" + stack.getCount() : "");
+        if (stack.isEmpty()) {
+            return "ничего";
+        }
+        var id = Registries.ITEM.getId(stack.getItem());
+        // Items from other mods: the model cannot know them, so give the namespace and the in-game name.
+        String name = id.getNamespace().equals("minecraft") ? id.getPath() : id + " «" + stack.getName().getString() + "»";
+        return name + (stack.getCount() > 1 ? " ×" + stack.getCount() : "");
     }
 
     private static String activity(KnockerEntity k) {

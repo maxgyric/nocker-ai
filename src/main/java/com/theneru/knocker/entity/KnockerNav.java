@@ -381,6 +381,8 @@ public class KnockerNav {
         double toGoal = Math.sqrt(horizontalDistSq(this.knocker.getPos(), this.goal));
         double toHer = (double)this.knocker.distanceTo(this.who);
         if (toGoal < 8.0) {
+            this.knocker.getMind().rememberPlace(this.goalName, this.knocker.getBlockPos(), "я привёл сюда игрока", 3);
+            this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.PROUD, 0.35, "довёл игрока до места: " + this.goalName);
             this.knocker
                 .getChat()
                 .say(

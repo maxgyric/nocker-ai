@@ -36,6 +36,9 @@ public class KnockerMood {
     }
 
     public void onGift(PlayerEntity player) {
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.JOY, 0.5, "игрок сделал мне подарок");
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.GRATEFUL, 0.6, "игрок сделал мне подарок");
+        this.knocker.getMind().personality().shift(com.theneru.knocker.ai.Personality.Trait.TRUST, 3);
         if (this.mood == KnockerMood.Mood.SULK) {
             this.makeUp(player, "...ладно. подарок принимаю. прощаю.");
         } else {
@@ -44,6 +47,7 @@ public class KnockerMood {
     }
 
     public void onTouch(PlayerEntity player) {
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.TENDER, 0.3, "игрок был рядом и коснулся меня");
         if (this.mood == KnockerMood.Mood.SULK) {
             this.makeUp(player, "...ладно. иди сюда. прощаю.");
         } else {
@@ -52,12 +56,18 @@ public class KnockerMood {
     }
 
     public void onCompliment() {
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.SHY, 0.4, "игрок сказал мне комплимент");
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.JOY, 0.3, "игрок сказал мне комплимент");
+        this.knocker.getMind().personality().shift(com.theneru.knocker.ai.Personality.Trait.TRUST, 1);
         if (this.mood != KnockerMood.Mood.SULK) {
             this.set(KnockerMood.Mood.HAPPY, 180);
         }
     }
 
     public void onHurt(PlayerEntity player) {
+        this.knocker.getMind().feel(this.knocker.getPhase().ordinal() <= KnockerPhase.CURIOUS.ordinal() ? com.theneru.knocker.ai.Emotion.FEAR : com.theneru.knocker.ai.Emotion.ANGRY, 0.5, "игрок ударил меня");
+        this.knocker.getMind().personality().shift(com.theneru.knocker.ai.Personality.Trait.TRUST, -4);
+        this.knocker.getMind().personality().shift(com.theneru.knocker.ai.Personality.Trait.STABILITY, -1);
         if (this.knocker.getPhase().ordinal() >= KnockerPhase.LOVE.ordinal()) {
             this.startSulk(player);
         } else {
@@ -66,6 +76,9 @@ public class KnockerMood {
     }
 
     public void onInsult(PlayerEntity player) {
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.SAD, 0.4, "игрок меня обидел словами");
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.IRRITATED, 0.35, "игрок меня обидел словами");
+        this.knocker.getMind().personality().shift(com.theneru.knocker.ai.Personality.Trait.TRUST, -2);
         if (this.knocker.getPhase().ordinal() >= KnockerPhase.LOVE.ordinal() && this.knocker.getRandom().nextBoolean()) {
             this.startSulk(player);
         } else {
@@ -74,12 +87,15 @@ public class KnockerMood {
     }
 
     public void onJealous() {
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.ANXIOUS, 0.25, "игрок говорил о других, и мне стало неспокойно");
         if (this.mood != KnockerMood.Mood.SULK) {
             this.set(KnockerMood.Mood.JEALOUS, 180);
         }
     }
 
     public void onLonely() {
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.SAD, 0.3, "давно никто со мной не говорил");
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.BORED, 0.4, "давно никто со мной не говорил");
         if (this.mood == KnockerMood.Mood.CALM) {
             this.set(KnockerMood.Mood.SAD, 300);
         }
@@ -94,6 +110,8 @@ public class KnockerMood {
     }
 
     private void makeUp(PlayerEntity player, String line) {
+        this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.HOPE, 0.4, "мы помирились");
+        this.knocker.getMind().emotions().soothe(com.theneru.knocker.ai.Emotion.SAD, 0.3);
         this.set(KnockerMood.Mood.HAPPY, 120);
         this.knocker.getChat().say(player, line);
         this.knocker.playAction("shy");

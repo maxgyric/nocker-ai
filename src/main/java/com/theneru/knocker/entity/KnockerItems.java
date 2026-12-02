@@ -531,6 +531,7 @@ public class KnockerItems {
                         world.setBlockState(pos, Blocks.CHEST.getDefaultState());
                         if (world.getBlockEntity(pos) instanceof ChestBlockEntity chest) {
                             this.stashPos = pos.toImmutable();
+                            this.knocker.getMind().rememberPlace("моя скриня", this.stashPos, "сюда я складываю свои вещи", 5);
                             return chest;
                         }
                     }

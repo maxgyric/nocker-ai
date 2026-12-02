@@ -64,6 +64,9 @@ public final class ActionExecutor {
             case HUG:
             case SIT:
             case DANCE:
+                if (k.getMind().personality().get(Personality.Trait.TRUST) < 30.0) {
+                    return "ты ещё не настолько доверяешь игроку";
+                }
                 if (dist > 5.0F) {
                     return "ты далеко от игрока, сначала нужно подойти";
                 }
@@ -72,6 +75,9 @@ public final class ActionExecutor {
                 }
                 break;
             case HOLD_HAND:
+                if (k.getMind().personality().get(Personality.Trait.TRUST) < 30.0) {
+                    return "ты ещё не настолько доверяешь игроку";
+                }
                 if (dist > 10.0F) {
                     return "ты далеко от игрока, сначала нужно подойти";
                 }
@@ -165,7 +171,7 @@ public final class ActionExecutor {
             return;
         }
         switch (d.emotion()) {
-            case JOY, GRATEFUL, PLAYFUL, PROUD -> k.getMood().set(com.theneru.knocker.entity.KnockerMood.Mood.HAPPY, 90);
+            case JOY, GRATEFUL, PLAYFUL, PROUD, TENDER -> k.getMood().set(com.theneru.knocker.entity.KnockerMood.Mood.HAPPY, 90);
             case SAD, NOSTALGIC -> k.getMood().set(com.theneru.knocker.entity.KnockerMood.Mood.SAD, 90);
             case ANGRY, IRRITATED -> k.getMood().set(com.theneru.knocker.entity.KnockerMood.Mood.ANGRY, 60);
             default -> {

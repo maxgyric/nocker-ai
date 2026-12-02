@@ -204,6 +204,18 @@ public class AiKnocker implements ModInitializer {
                         }));
                         return 1;
                     }));
+                    dispatcher.register((LiteralArgumentBuilder)CommandManager.literal("knockerstate").executes(context -> {
+                        ServerPlayerEntity player = ((ServerCommandSource)context.getSource()).getPlayer();
+                        KnockerEntity knocker = player == null ? null : findKnocker(player);
+                        if (knocker == null) {
+                            ((ServerCommandSource)context.getSource()).sendFeedback(() -> Text.literal("§8...его здесь нет."), false);
+                            return 0;
+                        }
+                        for (String line : com.theneru.knocker.ai.MindReport.lines(knocker, player)) {
+                            player.sendMessage(Text.literal(line), false);
+                        }
+                        return 1;
+                    }));
                     dispatcher.register((LiteralArgumentBuilder)CommandManager.literal("knockermemory").executes(context -> {
                         ServerPlayerEntity player = ((ServerCommandSource)context.getSource()).getPlayer();
                         if (player == null) {
