@@ -41,6 +41,12 @@ public final class AiDiagnostics {
     public static volatile String lastAction = "";
     public static volatile String lastActionResult = "";
     public static volatile long lastFallbackNoticeMs = 0;
+    /** Share of the model in video memory from Ollama's /api/ps (-1 = unknown). */
+    public static volatile double vramShare = -1.0;
+    public static volatile long warmupMs = 0;
+    /** Why replies may be slow (shown once in chat and in /knockerdiag). */
+    public static volatile String hardwareNote = "";
+    public static volatile boolean hardwareNoticeShown = false;
 
     private AiDiagnostics() {
     }
@@ -86,10 +92,19 @@ public final class AiDiagnostics {
         out.add("§7Режим: §f" + (KnockerConfig.useExternalAI() ? "нейросеть" : "только резервные ответы (ai_mode=offline или нет подключения)"));
         out.add("§7Провайдер: §f" + (AiClient.nativeOllama() ? "Ollama" : "OpenAI-совместимый API") + " §8" + AiClient.baseUrl());
         out.add("§7Модель: §f" + KnockerConfig.model + modelState());
-        out.add("§7Сервер: " + (connected == null ? "§eне проверялся" : connected ? "§aотвечает" : "§cне отвечает"));
+        out.add("§7Сервер: " + (connected == null ? "§eне проверялся" : connected ? "§aотвечает" : "§cне отвечает")
+            + (warmupMs > 0 ? " §8(загрузка модели " + warmupMs / 1000 + " с)" : ""));
+        if (vramShare >= 0) {
+            out.add("§7Видеопамять: " + (vramShare >= 0.9 ? "§aмодель целиком на видеокарте"
+                : vramShare < 0.05 ? "§cмодель на процессоре — ответы медленные" : "§eмодель на видеокарте частично (" + Math.round(vramShare * 100) + "%)"));
+        }
+        out.add("§7Ожидание ответа: §f" + AiClient.timeoutSec() + " с, контекст " + AiClient.numCtx() + " токенов");
+        if (!hardwareNote.isEmpty()) {
+            out.add("§e" + hardwareNote);
+        }
         out.add("§7Последний запрос: §f" + lastStatus + " §8(" + lastLatencyMs + " мс)");
         out.add("§7Источник последнего ответа: §f" + lastSource.ru);
-        out.add("§7Контекст: §f" + lastPromptChars + " символов, " + lastPromptTokens + " токенов промпта, " + lastOutputTokens + " токенов ответа §8(num_ctx=" + KnockerConfig.aiNumCtx + ")");
+        out.add("§7Контекст: §f" + lastPromptChars + " символов, " + lastPromptTokens + " токенов промпта, " + lastOutputTokens + " токенов ответа");
         out.add("§7Запросов: §f" + requests + " §7ошибок: §f" + errors + " §7резервных ответов: §f" + fallbacks + " §7отбраковано: §f" + invalidReplies);
         if (!lastUnderstood.isEmpty()) {
             out.add("§7Как понял последнее сообщение: §f" + lastUnderstood);

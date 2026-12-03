@@ -92,7 +92,7 @@ public class AiKnocker implements ModInitializer {
             server = srv;
             KnockerMemoryStore.clearCache();
             KnockerAISetup.onServerStarted(srv);
-            com.theneru.knocker.ai.AiClient.ping();
+            com.theneru.knocker.ai.AiClient.ping().thenRun(com.theneru.knocker.ai.AiClient::warmUp);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register((ServerStopped)srv -> {
             server = null;

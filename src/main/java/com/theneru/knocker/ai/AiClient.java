@@ -34,6 +34,12 @@ public final class AiClient {
 
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5L)).build();
     private static volatile boolean schemaRejected = false;
+    /** Runtime context size override (0 = use the config) after slow-hardware detection or timeouts. */
+    private static volatile int ctxOverride = 0;
+    /** False until the first successful reply: the first request also pays for loading the model. */
+    private static volatile boolean warmed = false;
+    /** Requests go out one at a time, so a queued request does not burn its timeout waiting in Ollama. */
+    private static CompletableFuture<?> tail = CompletableFuture.completedFuture(null);
     private static volatile boolean responseFormatRejected = false;
 
     private AiClient() {
@@ -75,7 +81,38 @@ public final class AiClient {
         return u.contains("/chat/completions") ? u : u.replaceAll("/+$", "") + "/v1/chat/completions";
     }
 
-    public static CompletableFuture<Result> chat(JsonArray messages, JsonObject schema, int maxTokens, double temperature) {
+    public static int numCtx() {
+        int c = KnockerConfig.aiNumCtx;
+        return ctxOverride > 0 ? Math.min(ctxOverride, c) : c;
+    }
+
+    static void reduceContext(int ctx, String why) {
+        if (numCtx() > ctx) {
+            ctxOverride = ctx;
+            AiDiagnostics.hardwareNote = why + " — контекст уменьшен до " + ctx + " токенов";
+        }
+    }
+
+    /** Seconds to wait for one reply: config value, ×3 for CPU or the first (cold) request, at least 180 on slow hardware. */
+    public static long timeoutSec() {
+        long t = KnockerConfig.aiTimeoutSec;
+        boolean slow = "cpu".equals(KnockerConfig.aiDevice) || AiDiagnostics.vramShare >= 0 && AiDiagnostics.vramShare < 0.9;
+        if (slow || !warmed) {
+            t *= 3L;
+        }
+        if (slow) {
+            t = Math.max(t, 180L);
+        }
+        return Math.max(5L, t);
+    }
+
+    public static synchronized CompletableFuture<Result> chat(JsonArray messages, JsonObject schema, int maxTokens, double temperature) {
+        CompletableFuture<Result> next = tail.handle((x, e) -> null).thenCompose(x -> send(messages, schema, maxTokens, temperature));
+        tail = next;
+        return next;
+    }
+
+    private static CompletableFuture<Result> send(JsonArray messages, JsonObject schema, int maxTokens, double temperature) {
         if (!allowedToSend()) {
             return CompletableFuture.failedFuture(new AiException(
                 "внешний API выключен: история чата не отправляется на чужой сервер без согласия (ai_external_consent=true)"
@@ -98,7 +135,7 @@ public final class AiClient {
             JsonObject opt = new JsonObject();
             opt.addProperty("temperature", temperature);
             opt.addProperty("num_predict", maxTokens);
-            opt.addProperty("num_ctx", KnockerConfig.aiNumCtx);
+            opt.addProperty("num_ctx", numCtx());
             opt.addProperty("repeat_penalty", 1.1);
             if ("cpu".equals(KnockerConfig.aiDevice)) {
                 opt.addProperty("num_gpu", 0);
@@ -114,9 +151,9 @@ public final class AiClient {
             }
         }
 
-        long timeout = KnockerConfig.aiTimeoutSec * ("cpu".equals(KnockerConfig.aiDevice) ? 3L : 1L);
+        long timeout = timeoutSec();
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(chatUrl()))
-            .timeout(Duration.ofSeconds(Math.max(5L, timeout)))
+            .timeout(Duration.ofSeconds(timeout))
             .header("Content-Type", "application/json; charset=utf-8");
         if (!KnockerConfig.apiKey.isBlank() && !ollama) {
             req.header("Authorization", "Bearer " + KnockerConfig.apiKey);
@@ -128,14 +165,26 @@ public final class AiClient {
                     String b = r.body() == null ? "" : r.body().toLowerCase(Locale.ROOT);
                     if (ollama && !schemaRejected && b.contains("format")) {
                         schemaRejected = true;
-                        return chat(messages, schema, maxTokens, temperature);
+                        return send(messages, schema, maxTokens, temperature);
                     }
                     if (!ollama && !responseFormatRejected && b.contains("response_format")) {
                         responseFormatRejected = true;
-                        return chat(messages, schema, maxTokens, temperature);
+                        return send(messages, schema, maxTokens, temperature);
                     }
                 }
-                return CompletableFuture.completedFuture(parse(r, ollama, System.currentTimeMillis() - started));
+                Result res = parse(r, ollama, System.currentTimeMillis() - started);
+                warmed = true;
+                return CompletableFuture.completedFuture(res);
+            })
+            .whenComplete((r, e) -> {
+                Throwable c = e;
+                while (c != null && c.getCause() != null && c != c.getCause()) {
+                    c = c.getCause();
+                }
+                if (c instanceof java.net.http.HttpTimeoutException) {
+                    // Too slow for this context size: shrink it so the next request has a chance.
+                    reduceContext(numCtx() > 4096 ? 4096 : 2048, "модель отвечала дольше " + timeout + " с");
+                }
             });
     }
 
@@ -184,6 +233,70 @@ public final class AiClient {
             case 429 -> "слишком много запросов (429)";
             default -> "HTTP " + code + ": " + (b.length() > 160 ? b.substring(0, 160) + "…" : b);
         };
+    }
+
+    /**
+     * Loads the model in Ollama before anyone talks (an empty prompt only loads it), then asks
+     * /api/ps how much of it sits in video memory. Partly or fully on the CPU means slow replies:
+     * the context is reduced and the timeouts are raised, and the player is told why.
+     */
+    public static CompletableFuture<Void> warmUp() {
+        if (!nativeOllama() || !isLocal()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("model", KnockerConfig.model);
+        body.addProperty("prompt", "");
+        body.addProperty("keep_alive", "30m");
+        JsonObject opt = new JsonObject();
+        opt.addProperty("num_ctx", numCtx());
+        if ("cpu".equals(KnockerConfig.aiDevice)) {
+            opt.addProperty("num_gpu", 0);
+        }
+        body.add("options", opt);
+        HttpRequest load = HttpRequest.newBuilder(URI.create(baseUrl() + "/api/generate"))
+            .timeout(Duration.ofSeconds(300L))
+            .header("Content-Type", "application/json; charset=utf-8")
+            .POST(BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8)).build();
+        long started = System.currentTimeMillis();
+        return HTTP.sendAsync(load, BodyHandlers.ofString(StandardCharsets.UTF_8))
+            .thenCompose(r -> {
+                AiDiagnostics.warmupMs = System.currentTimeMillis() - started;
+                if (r.statusCode() == 200) {
+                    warmed = true;
+                    AiDiagnostics.connected = true;
+                }
+                HttpRequest ps = HttpRequest.newBuilder(URI.create(baseUrl() + "/api/ps")).timeout(Duration.ofSeconds(5L)).GET().build();
+                return HTTP.sendAsync(ps, BodyHandlers.ofString(StandardCharsets.UTF_8));
+            })
+            .thenAccept(r -> {
+                try {
+                    for (JsonElement m : JsonParser.parseString(r.body()).getAsJsonObject().getAsJsonArray("models")) {
+                        JsonObject o = m.getAsJsonObject();
+                        String n = o.get("name").getAsString();
+                        if (!n.equals(KnockerConfig.model) && !n.equals(KnockerConfig.model + ":latest")) {
+                            continue;
+                        }
+                        double size = o.get("size").getAsDouble();
+                        double vram = o.has("size_vram") ? o.get("size_vram").getAsDouble() : 0.0;
+                        AiDiagnostics.vramShare = size > 0 ? vram / size : -1.0;
+                        if (AiDiagnostics.vramShare < 0.05) {
+                            reduceContext(4096, "модель работает на процессоре, ответы будут медленными (до минуты)");
+                            if (AiDiagnostics.hardwareNote.isEmpty()) {
+                                AiDiagnostics.hardwareNote = "модель работает на процессоре, ответы будут медленными (до минуты)";
+                            }
+                        } else if (AiDiagnostics.vramShare < 0.9) {
+                            reduceContext(4096, "модель не поместилась в видеопамять целиком (" + Math.round(AiDiagnostics.vramShare * 100) + "%)");
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                    // older Ollama without /api/ps: keep defaults
+                }
+            })
+            .exceptionally(e -> {
+                AiDiagnostics.connected = false;
+                return null;
+            });
     }
 
     /** Checks the server and whether the configured model is installed. Updates diagnostics. */

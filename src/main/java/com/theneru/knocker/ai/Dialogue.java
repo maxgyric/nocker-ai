@@ -14,7 +14,8 @@ import java.util.concurrent.CompletableFuture;
  * </ol>
  */
 public final class Dialogue {
-    public record Heard(Understanding understanding, String raw, long ms) {
+    /** @param error non-null when the model did not answer at all (timeout, server down) */
+    public record Heard(Understanding understanding, String raw, long ms, String error) {
     }
 
     /**
@@ -33,10 +34,10 @@ public final class Dialogue {
         return AiClient.chat(req.messages(), req.schema(), req.maxTokens(), req.temperature()).handle((r, err) -> {
             if (err != null) {
                 AiDiagnostics.onError("понимание: " + rootMessage(err));
-                return new Heard(Understanding.fallback(playerText), "", 0L);
+                return new Heard(Understanding.fallback(playerText), "", 0L, rootMessage(err));
             }
             AiDiagnostics.onSuccess(r.latencyMs(), r.promptTokens(), r.outputTokens());
-            return new Heard(Understanding.parse(r.content(), playerText), r.content(), r.latencyMs());
+            return new Heard(Understanding.parse(r.content(), playerText), r.content(), r.latencyMs(), null);
         });
     }
 

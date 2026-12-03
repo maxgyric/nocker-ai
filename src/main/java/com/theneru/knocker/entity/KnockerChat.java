@@ -400,6 +400,10 @@ public class KnockerChat {
         }
         this.waitingForAI = true;
         player.sendMessage(Text.literal("§8Кнокер думает..."), true);
+        if (!AiDiagnostics.hardwareNote.isEmpty() && !AiDiagnostics.hardwareNoticeShown) {
+            AiDiagnostics.hardwareNoticeShown = true;
+            player.sendMessage(Text.literal("§8[AI Knocker] " + AiDiagnostics.hardwareNote + ". Подробнее: /knockerdiag"), false);
+        }
         List<String[]> recent = KnockerMemoryStore.window(player.getUuid(), 6, 1500);
         Dialogue.understand(recent, message).whenComplete((heard, err) -> server.execute(() -> this.onHeard(player, message, heard)));
     }
@@ -409,6 +413,23 @@ public class KnockerChat {
         MinecraftServer server = player.getServer();
         if (this.knocker.isRemoved() || player.isRemoved() || server == null || heard == null) {
             this.waitingForAI = false;
+            return;
+        }
+        if (heard.error() != null) {
+            // The model did not answer the first step at all: answer from the fallback now
+            // instead of waiting a second time for the speech step.
+            this.waitingForAI = false;
+            String why = heard.error().contains("HttpTimeoutException")
+                ? "модель не успела ответить за " + AiClient.timeoutSec() + " с"
+                : heard.error();
+            AiDiagnostics.connected = !heard.error().contains("ConnectException");
+            JsonObject log = new JsonObject();
+            log.addProperty("message", message);
+            log.addProperty("error", heard.error());
+            log.addProperty("source", "FALLBACK");
+            AiLog.write(log);
+            this.fallbackReply(player, message, why);
+            this.flushQueue(player);
             return;
         }
         Understanding u = heard.understanding();
