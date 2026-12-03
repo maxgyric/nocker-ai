@@ -79,6 +79,7 @@ public class KnockerNav {
     private final Random random = new Random();
     private KnockerNav.Mode mode = KnockerNav.Mode.NONE;
     private double comeStop = 2.5;
+    private Runnable errandDone = null;
     private int until = 0;
     private Vec3d goal = null;
     private String goalName = "";
@@ -229,6 +230,13 @@ public class KnockerNav {
         this.movement.clearTarget();
     }
 
+    /** Knocker's own errand: walk to a spot (a flower, his chest, a remembered place) and act on arrival. */
+    public void startErrand(PlayerEntity anchor, Vec3d goal, int ticks, Runnable onArrive) {
+        this.start(KnockerNav.Mode.ERRAND, anchor, ticks);
+        this.goal = goal;
+        this.errandDone = onArrive;
+    }
+
     public void startFollow(PlayerEntity player, int ticks) {
         this.start(KnockerNav.Mode.FOLLOW, player, ticks);
     }
@@ -325,6 +333,24 @@ public class KnockerNav {
                         break;
                     case ESCORT:
                         this.tickEscort(now, speed);
+                        break;
+                    case ERRAND:
+                        if (this.goal == null) {
+                            this.stop();
+                            return true;
+                        }
+                        if (this.knocker.squaredDistanceTo(this.goal) < 4.0) {
+                            Runnable done = this.errandDone;
+                            this.errandDone = null;
+                            this.stop();
+                            if (done != null) {
+                                done.run();
+                            }
+                            return true;
+                        }
+                        if (now % 10 == 0) {
+                            this.walkTowards(this.goal, speed * 0.8);
+                        }
                         break;
                     case HOME:
                         if (this.goal == null || this.knocker.squaredDistanceTo(this.goal) < 6.25) {
@@ -588,7 +614,8 @@ public class KnockerNav {
         HOME,
         FOLLOW,
         STAY,
-        HAND;
+        HAND,
+        ERRAND;
     }
 
     private static enum Place {

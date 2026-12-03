@@ -117,6 +117,17 @@ public final class ContextFactory {
         for (String p : mind.places().describe(WorldSnapshot.dimensionName(player.getWorld().getRegistryKey()), player.getBlockPos(), 5)) {
             out.add("место: " + p);
         }
+        String coll = mind.items().collections();
+        if (!coll.isEmpty()) {
+            out.add("в твоей скрине хранится: " + coll);
+        }
+        List<ItemMemory.Entry> things = mind.items().all();
+        for (ItemMemory.Entry e : things.subList(Math.max(0, things.size() - 4), things.size())) {
+            out.add("вещь: " + e.describe());
+        }
+        if (!k.getItems().hasStash()) {
+            out.add("своей скрини у тебя пока нет");
+        }
         List<String> bio = mind.autobiography();
         for (String b : bio.subList(Math.max(0, bio.size() - 6), bio.size())) {
             out.add("твоя история: " + b);

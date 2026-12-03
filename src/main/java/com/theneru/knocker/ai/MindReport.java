@@ -44,6 +44,13 @@ public final class MindReport {
                 out.add("§f  " + b);
             }
         }
+        String coll = m.items().collections();
+        out.add("§7Личные вещи: §f" + m.items().kept() + " в скрине" + (coll.isEmpty() ? "" : " §8— " + coll));
+        List<ItemMemory.Entry> things = m.items().all();
+        for (ItemMemory.Entry e : things.subList(Math.max(0, things.size() - 4), things.size())) {
+            out.add("§f  " + e.describe());
+        }
+        out.add("§7До следующей фазы: §f" + m.nextMilestone(k.getPhase().ordinal()));
         List<String> journal = m.emotions().journal();
         if (!journal.isEmpty()) {
             out.add("§7Недавние эмоциональные события:");

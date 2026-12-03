@@ -33,6 +33,11 @@ public final class KnockerMind {
     private final Personality personality = new Personality();
     private final PlaceMemory places = new PlaceMemory();
     private final Deque<String> autobiography = new ArrayDeque<>();
+    private final ItemMemory items = new ItemMemory();
+    private int conversations = 0;
+    private int giftsReceived = 0;
+    private long firstDay = -1L;
+    private final long[] phaseStartDay = new long[6];
     private Lang lang = Lang.RU;
     private Boolean wasNight = null;
 
@@ -54,6 +59,82 @@ public final class KnockerMind {
 
     public PlaceMemory places() {
         return places;
+    }
+
+    public ItemMemory items() {
+        return items;
+    }
+
+    /** Records a thing Knocker now keeps, with where it came from. */
+    public void rememberItem(net.minecraft.item.ItemStack stack, String origin) {
+        if (stack == null || stack.isEmpty()) {
+            return;
+        }
+        String biome = knocker.getWorld().getBiome(knocker.getBlockPos()).getKey().map(k -> k.getValue().getPath()).orElse("");
+        items.add(net.minecraft.registry.Registries.ITEM.getId(stack.getItem()).toString(), stack.getName().getString(),
+            stack.getCount(), origin, day(), biome, ItemMemory.IN_CHEST);
+    }
+
+    public void onGiftReceived() {
+        giftsReceived++;
+    }
+
+    // ------------------------------------------------------------------ phase milestones
+
+    /**
+     * Experiences a phase needs before Knocker can move on to the next one. Obsession points still
+     * accumulate, but stop just below the next threshold until these are lived through.
+     *
+     * @param target phase ordinal Knocker would enter (1..5)
+     */
+    public boolean milestoneMet(int target) {
+        long days = firstDay < 0 ? 0 : day() - firstDay;
+        long inPhase = day() - phaseStartDay[Math.max(0, target - 1)];
+        double trust = personality.get(Personality.Trait.TRUST);
+        return switch (target) {
+            case 1 -> conversations >= 3 || days >= 2;
+            case 2 -> conversations >= 10 && (giftsReceived >= 1 || places.all().size() >= 2 || items.kept() >= 1);
+            case 3 -> trust >= 40 && items.kept() >= 3 && conversations >= 25;
+            case 4 -> inPhase >= 2 && autobiography.size() >= 4 && places.all().size() >= 3;
+            case 5 -> inPhase >= 3;
+            default -> true;
+        };
+    }
+
+    /** Human-readable list of what is still missing for the next phase (for /knockerstate). */
+    public String nextMilestone(int current) {
+        int target = current + 1;
+        if (target > 5) {
+            return "это последняя фаза";
+        }
+        long days = firstDay < 0 ? 0 : day() - firstDay;
+        long inPhase = day() - phaseStartDay[current];
+        List<String> need = new ArrayList<>();
+        switch (target) {
+            case 1 -> {
+                if (conversations < 3 && days < 2) need.add("поговорить ещё " + (3 - conversations) + " раз(а) или провести рядом ещё " + (2 - days) + " дн.");
+            }
+            case 2 -> {
+                if (conversations < 10) need.add("разговоров: " + conversations + "/10");
+                if (giftsReceived < 1 && places.all().size() < 2 && items.kept() < 1) need.add("подарок, своя вещь или ещё одно памятное место");
+            }
+            case 3 -> {
+                if (personality.get(Personality.Trait.TRUST) < 40) need.add("доверие: " + Math.round(personality.get(Personality.Trait.TRUST)) + "/40");
+                if (items.kept() < 3) need.add("своих вещей: " + items.kept() + "/3");
+                if (conversations < 25) need.add("разговоров: " + conversations + "/25");
+            }
+            case 4 -> {
+                if (inPhase < 2) need.add("дней в этой фазе: " + inPhase + "/2");
+                if (autobiography.size() < 4) need.add("событий его истории: " + autobiography.size() + "/4");
+                if (places.all().size() < 3) need.add("памятных мест: " + places.all().size() + "/3");
+            }
+            case 5 -> {
+                if (inPhase < 3) need.add("дней в этой фазе: " + inPhase + "/3");
+            }
+            default -> {
+            }
+        }
+        return need.isEmpty() ? "всё прожито — дальше решат очки" : String.join(", ", need);
     }
 
     public List<String> autobiography() {
@@ -87,6 +168,7 @@ public final class KnockerMind {
 
     /** After every exchange in chat: trust and openness grow slowly from real conversations. */
     public void onConversation(boolean rude) {
+        conversations++;
         if (rude) {
             personality.shift(Personality.Trait.TRUST, -1.5);
         } else {
@@ -96,6 +178,7 @@ public final class KnockerMind {
     }
 
     public void onPhaseUp(com.theneru.knocker.util.KnockerPhase phase) {
+        phaseStartDay[phase.ordinal()] = day();
         feel(Emotion.SURPRISE, 0.5, "я меняюсь: " + PhaseProfile.of(phase).title.toLowerCase());
         feel(Emotion.DOUBT, 0.3, "не понимаю, что со мной происходит");
         personality.shift(Personality.Trait.SELF_AWARENESS, 8);
@@ -168,6 +251,13 @@ public final class KnockerMind {
             personality.shift(Personality.Trait.CONFIDENCE, 2);
             rememberPlace("первые шаги в мире «" + dim + "»", knocker.getBlockPos(), "впервые попал сюда", 4);
             autobio("впервые побывал в мире «" + dim + "»");
+        }
+        if (firstDay < 0) {
+            firstDay = day();
+            int p = knocker.getPhase().ordinal();
+            for (int i = 0; i <= p; i++) {
+                phaseStartDay[i] = day();
+            }
         }
         tickFeelings(player);
         KnockerNav.Mode mode = knocker.getNav().getMode();
@@ -264,6 +354,11 @@ public final class KnockerMind {
         emotions.write(mind);
         personality.write(mind);
         places.write(mind);
+        items.write(mind);
+        mind.putInt("Talks", conversations);
+        mind.putInt("Gifts", giftsReceived);
+        mind.putLong("FirstDay", firstDay);
+        mind.putLongArray("PhaseStart", phaseStartDay);
         NbtList bio = new NbtList();
         for (String b : autobiography) {
             bio.add(NbtString.of(b));
@@ -285,6 +380,12 @@ public final class KnockerMind {
         emotions.read(mind);
         personality.read(mind);
         places.read(mind);
+        items.read(mind);
+        conversations = mind.getInt("Talks");
+        giftsReceived = mind.getInt("Gifts");
+        firstDay = mind.contains("FirstDay") ? mind.getLong("FirstDay") : -1L;
+        long[] ps = mind.getLongArray("PhaseStart");
+        System.arraycopy(ps, 0, phaseStartDay, 0, Math.min(ps.length, phaseStartDay.length));
         autobiography.clear();
         NbtList bio = mind.getList("Autobiography", NbtElement.STRING_TYPE);
         for (int i = 0; i < bio.size(); i++) {

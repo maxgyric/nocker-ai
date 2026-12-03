@@ -169,7 +169,12 @@ public class KnockerItems {
 
         this.tickEating();
         if (this.pendingDelivery != null && this.now() >= this.pendingDeliveryTick && this.pendingPlayer != null && !this.pendingPlayer.isRemoved()) {
-            this.deliver(this.pendingPlayer, this.itemsFor(this.pendingDelivery), DELIVER[this.phase()]);
+            List<ItemStack> have = this.itemsFor(this.pendingDelivery);
+            if (have.isEmpty()) {
+                this.knocker.getChat().say(this.pendingPlayer, "...я поискал в своей скрине. там нет ничего такого. найду — принесу.");
+            } else {
+                this.deliver(this.pendingPlayer, have, DELIVER[this.phase()]);
+            }
             this.pendingDelivery = null;
         }
 
@@ -195,15 +200,17 @@ public class KnockerItems {
                     if (points >= 400 && this.now() >= this.nextDiamondTick) {
                         this.nextDiamondTick = this.now() + KnockerConfig.ticksBetween(KnockerConfig.diamondMin, KnockerConfig.diamondMax);
                         String line = DIAMOND_PRESENT[this.phase()];
-                        if (line != null) {
-                            this.deliver(player, List.of(new ItemStack(Items.DIAMOND)), line);
+                        List<ItemStack> diamond = line == null ? List.of() : this.itemsFor(KnockerItems.RequestKind.DIAMOND);
+                        if (!diamond.isEmpty()) {
+                            this.deliver(player, diamond, line);
                         }
                     }
                 } else {
                     this.nextFoodPresentTick = this.now() + KnockerConfig.ticks(KnockerConfig.foodPresent);
                     String line = FOOD_PRESENT[this.phase()];
-                    if (line != null) {
-                        this.deliver(player, this.itemsFor(KnockerItems.RequestKind.FOOD), line);
+                    List<ItemStack> food = line == null ? List.of() : this.itemsFor(KnockerItems.RequestKind.FOOD);
+                    if (!food.isEmpty()) {
+                        this.deliver(player, food, line);
                     }
                 }
             }
@@ -254,11 +261,13 @@ public class KnockerItems {
                 yield null;
             }
             case FLOWER -> {
+                this.knocker.getMind().rememberItem(stack, "подарок игрока");
                 this.stash(stack);
                 this.knocker.spawnParticles(ParticleTypes.HEART, 5);
                 yield this.variant(FLOWER_LINES[p]);
             }
             case VALUABLE -> {
+                this.knocker.getMind().rememberItem(stack, "подарок игрока");
                 this.stash(stack);
                 this.knocker.spawnParticles(ParticleTypes.HEART, 5);
                 yield this.variant(VALUABLE_LINES[p]);
@@ -618,7 +627,54 @@ public class KnockerItems {
         return fav != null && this.random.nextInt(10) < 7 ? fav : fallback;
     }
 
+    /**
+     * 2.0: what Knocker can give comes from his own chest (gifts he kept, things he picked or found).
+     * Takes up to {@code max} items matching the filter; empty when he has nothing suitable.
+     */
+    public ItemStack takeFromStash(java.util.function.Predicate<ItemStack> filter, int max) {
+        if (this.stashPos == null) {
+            return ItemStack.EMPTY;
+        }
+        ChestBlockEntity chest = this.ensureStashChest();
+        if (chest == null) {
+            return ItemStack.EMPTY;
+        }
+        for (int i = 0; i < chest.size(); i++) {
+            ItemStack s = chest.getStack(i);
+            if (!s.isEmpty() && filter.test(s)) {
+                ItemStack out = s.split(Math.min(max, s.getCount()));
+                chest.markDirty();
+                this.knocker.getMind().items().moved(net.minecraft.registry.Registries.ITEM.getId(out.getItem()).toString(), "отдал игроку, день " + this.knocker.getMind().day());
+                return out;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    public boolean hasStash() {
+        return this.stashPos != null;
+    }
+
+    public BlockPos getStashPos() {
+        return this.stashPos;
+    }
+
     private List<ItemStack> itemsFor(KnockerItems.RequestKind kind) {
+        List<ItemStack> list = new ArrayList<>();
+        ItemStack fromChest = switch (kind) {
+            case FOOD -> this.takeFromStash(s -> s.contains(net.minecraft.component.DataComponentTypes.FOOD), 5);
+            case DIAMOND -> this.takeFromStash(s -> s.isOf(Items.DIAMOND), 1);
+            default -> this.takeFromStash(s -> true, 3);
+        };
+        if (!fromChest.isEmpty()) {
+            list.add(fromChest);
+        }
+        return list;
+    }
+
+    /** 1.0.0 behaviour (items from nothing), kept only for reference. */
+    @SuppressWarnings("unused")
+    private List<ItemStack> legacyItemsFor(KnockerItems.RequestKind kind) {
         List<ItemStack> list = new ArrayList<>();
         switch (kind) {
             case FOOD:
@@ -651,8 +707,12 @@ public class KnockerItems {
 
     public boolean aiGift(PlayerEntity player) {
         if (this.now() >= this.requestCooldownUntil && this.phase() >= KnockerPhase.ATTACHED.ordinal()) {
+            List<ItemStack> food = this.itemsFor(KnockerItems.RequestKind.FOOD);
+            if (food.isEmpty()) {
+                return false;
+            }
             this.requestCooldownUntil = this.now() + 6000;
-            this.deliver(player, this.itemsFor(KnockerItems.RequestKind.FOOD), null);
+            this.deliver(player, food, null);
             return true;
         }
         return false;

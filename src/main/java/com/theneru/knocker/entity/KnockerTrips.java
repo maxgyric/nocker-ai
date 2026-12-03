@@ -155,7 +155,21 @@ public class KnockerTrips {
             );
     }
 
+    /** A find from the trip: the source is the trip itself, and it is remembered as such. */
     private ItemStack randomFind() {
+        ItemStack find = this.legacyFind();
+        this.knocker.getMind().rememberItem(find, "нашёл, пока бродил один");
+        this.knocker.getMind().items().moved(net.minecraft.registry.Registries.ITEM.getId(find.getItem()).toString(), "отдал игроку после прогулки");
+        // Sometimes he also brings back food for his own supplies.
+        if (this.random.nextInt(3) == 0) {
+            ItemStack food = new ItemStack(this.random.nextBoolean() ? Items.BREAD : Items.APPLE, 1 + this.random.nextInt(3));
+            this.knocker.getMind().rememberItem(food, "принёс с прогулки себе в запас");
+            this.knocker.getItems().stash(food);
+        }
+        return find;
+    }
+
+    private ItemStack legacyFind() {
         int roll = this.random.nextInt(100);
         if (roll < 35) {
             ItemStack note = new ItemStack(Items.PAPER);

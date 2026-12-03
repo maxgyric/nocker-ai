@@ -36,6 +36,7 @@ public class KnockerMood {
     }
 
     public void onGift(PlayerEntity player) {
+        this.knocker.getMind().onGiftReceived();
         this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.JOY, 0.5, "игрок сделал мне подарок");
         this.knocker.getMind().feel(com.theneru.knocker.ai.Emotion.GRATEFUL, 0.6, "игрок сделал мне подарок");
         this.knocker.getMind().personality().shift(com.theneru.knocker.ai.Personality.Trait.TRUST, 3);

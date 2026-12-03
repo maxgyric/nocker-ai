@@ -121,6 +121,7 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
     private final KnockerActions actions = new KnockerActions(this);
     private final KnockerHelp help = new KnockerHelp(this);
     private final com.theneru.knocker.ai.KnockerMind mind = new com.theneru.knocker.ai.KnockerMind(this);
+    private final com.theneru.knocker.ai.ActivityDirector director = new com.theneru.knocker.ai.ActivityDirector(this);
     private int lastPhaseSeen = -1;
     private boolean ownBedPlaced = false;
     private int obsessedTicks = 0;
@@ -335,6 +336,9 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
 
                 PlayerEntity player = this.getChosen(128.0);
                 this.mind.tick(player);
+                if (this.tickCounter % 20 == 0) {
+                    this.director.tick(player);
+                }
                 if (player != null) {
                     if (this.tickCounter % 40 == 0) {
                         this.tickStrangers(player);
@@ -957,8 +961,24 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
         this.dataTracker.set(OBSESSION_POINTS, Math.max(0, Math.min(1000, points)));
     }
 
+    private static final int[] PHASE_THRESHOLDS = {100, 250, 400, 600, 800};
+
+    /**
+     * 2.0: points still grow from time, talks and storms, but stop just below the next phase
+     * until that phase's experiences are lived through (see KnockerMind#milestoneMet).
+     * /obsession sets points directly and is not limited.
+     */
     public void addObsession(int amount) {
-        this.setObsessionPoints(this.getObsessionPoints() + amount);
+        int next = this.getObsessionPoints() + amount;
+        if (amount > 0 && !this.getWorld().isClient) {
+            for (int i = 0; i < PHASE_THRESHOLDS.length; i++) {
+                if (this.getObsessionPoints() < PHASE_THRESHOLDS[i] && next >= PHASE_THRESHOLDS[i] && !this.mind.milestoneMet(i + 1)) {
+                    next = PHASE_THRESHOLDS[i] - 1;
+                    break;
+                }
+            }
+        }
+        this.setObsessionPoints(next);
     }
 
     public KnockerPhase getPhase() {
