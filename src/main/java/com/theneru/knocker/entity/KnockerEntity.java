@@ -341,7 +341,9 @@ public class KnockerEntity extends PathAwareEntity implements GeoEntity {
                 }
                 if (player != null) {
                     if (this.tickCounter % 40 == 0) {
-                        this.tickStrangers(player);
+                        if ("chosen".equals(KnockerConfig.multiplayerMode)) {
+                            this.tickStrangers(player);
+                        }
                     }
 
                     if (this.tickCounter % 600 == 0 && player instanceof ServerPlayerEntity sp && !this.ending.isActive()) {

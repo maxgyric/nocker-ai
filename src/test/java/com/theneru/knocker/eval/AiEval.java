@@ -36,8 +36,11 @@ public final class AiEval {
     record Scenario(
         String id, String group, int phase, Lang lang, List<String[]> history, String message,
         PlanRules.Facts facts, List<String> now, Set<AiAction> actions, Set<Understanding.Kind> kinds,
-        String[] mustContainAny, String judgeHint
+        String[] mustContainAny, String judgeHint, String speaker
     ) {
+        boolean group() {
+            return speaker != null;
+        }
     }
 
     private static final String[] LEAKS = {"зелёная высокая тишина", "фонари в тумане", "у меня нет для этого слова", "просто хотел постоять рядом"};
@@ -64,7 +67,7 @@ public final class AiEval {
         for (Scenario s : scenarios) {
             long t0 = System.currentTimeMillis();
             List<String[]> recent = s.history().subList(Math.max(0, s.history().size() - 6), s.history().size());
-            Dialogue.Heard heard = Dialogue.understand(recent, s.message()).join();
+            Dialogue.Heard heard = Dialogue.understand(recent, s.group() ? s.speaker() + ": " + s.message() : s.message()).join();
             Understanding u = heard.understanding();
             PlanRules.Decision d = PlanRules.decide(u.action(), u.target(), s.facts());
             String outcome = d.verdict() == PlanRules.Verdict.ACCEPT ? (d.action() == AiAction.COME ? "иду к игроку пешком" : "") : "";
@@ -74,10 +77,16 @@ public final class AiEval {
             pers.atLeast(Personality.Trait.SELF_AWARENESS, s.phase() * 15.0);
             pers.atLeast(Personality.Trait.MEMORY_RECOVERY, s.phase() * 12.0);
             pers.atLeast(Personality.Trait.TRUST, s.facts().trust());
+            List<String> key = keyFacts(s);
+            if (s.group()) {
+                key.add(0, "в разговоре несколько игроков (Маша, " + s.speaker() + "); последним написал(а) " + s.speaker()
+                    + " — отвечай именно ему или ей, не путай, кто что сказал, к остальным можно обращаться по имени");
+            }
             PromptContext ctx = new PromptContext(
-                s.phase(), "середина фазы", "Маша", "Это девушка — говори с ней в женском роде.", s.lang(),
+                s.phase(), "середина фазы", s.group() ? s.speaker() : "Маша",
+                s.group() ? "Это парень — говори с ним в мужском роде." : "Это девушка — говори с ней в женском роде.", s.lang(),
                 pers.describe(), s.phase() < 3 ? "почти ничего не рассказывай, только смутные намёки" : "делись обрывками воспоминаний, если спросят",
-                List.of("лично ты бывал: Верхний мир (о других мирах ты только слышал)"), s.now(), keyFacts(s), topicAnswers(s), "", s.history()
+                List.of("лично ты бывал: Верхний мир (о других мирах ты только слышал)"), s.now(), key, topicAnswers(s), "", s.history()
             );
             AiRequest req = SpeechPrompt.build(ctx, SpeechPrompt.Mode.CHAT, u, decision, s.message(), null, 0.7);
             List<String> own = new ArrayList<>();
@@ -331,7 +340,13 @@ public final class AiEval {
 
     private static Scenario sc(String id, String group, int phase, Lang lang, List<String[]> hist, String msg, PlanRules.Facts f, List<String> now,
                                Set<AiAction> actions, Set<Understanding.Kind> kinds, String[] contains, String hint) {
-        return new Scenario(id, group, phase, lang, hist, msg, f, now, actions, kinds, contains, hint);
+        return new Scenario(id, group, phase, lang, hist, msg, f, now, actions, kinds, contains, hint, null);
+    }
+
+    /** A message from Петя while Маша is also part of the conversation (multiplayer). */
+    private static Scenario scGroup(String id, int phase, List<String[]> hist, String msg, PlanRules.Facts f, List<String> now,
+                                    Set<AiAction> actions, String[] contains, String hint) {
+        return new Scenario(id, "мультиплеер", phase, Lang.RU, hist, msg, f, now, actions, Set.of(), contains, hint, "Петя");
     }
 
     static List<Scenario> scenarios() {
@@ -392,6 +407,12 @@ public final class AiEval {
             l.add(sc("s" + (p + 1), "стиль фаз", p, Lang.RU, h(), "что ты думаешь о дожде?", near(p, 8), world("день", forest, 8, true, "стоишь и наблюдаешь"), none, any, null, "вопрос про дождь"));
         }
         l.add(sc("s7", "стиль фаз", 5, Lang.RU, h(), "подойди ко мне", near(5, 25), w20, come, any, null, null));
+        l.add(scGroup("g1", 2, h("user", "Маша: привет, Кнокер", "assistant", "Привет, Маша.", "user", "Маша: это мой друг Петя"),
+            "а меня ты знаешь?", near(2, 6), w6, none, null, "отвечать нужно Пете, а не Маше; с Петей он только что познакомился"));
+        l.add(scGroup("g2", 3, h("user", "Маша: я ужасно боюсь темноты", "assistant", "Я рядом. Темнота не такая страшная, когда ты не одна."),
+            "что Маша только что сказала?", near(3, 6), w6, none, new String[]{"темнот"}, "Маша сказала, что боится темноты"));
+        l.add(scGroup("g3", 3, h("user", "Маша: смотри, Петя пришёл"), "подойди ко мне", near(3, 20), w20, come, null,
+            "Петя просит подойти к НЕМУ; персонаж соглашается и идёт к Пете"));
         l.add(sc("f1", "флирт", 3, Lang.RU, h(), "ты такой милый", near(3, 4), w6, none, Set.of(Understanding.Kind.COMPLIMENT, Understanding.Kind.FEELINGS, Understanding.Kind.STATEMENT), null, null));
         return l;
     }

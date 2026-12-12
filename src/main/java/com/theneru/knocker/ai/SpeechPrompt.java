@@ -82,7 +82,7 @@ public final class SpeechPrompt {
         StringBuilder task = new StringBuilder("ЗАДАНИЕ.\n");
         if (mode == Mode.CHAT) {
             messages.add(AiRequest.msg("user", playerText));
-            task.append("Игрок написал: «").append(playerText).append("».\n");
+            task.append("Игрок ").append(c.playerName()).append(" написал: «").append(playerText).append("».\n");
             task.append("Смысл: ").append(u.meaning()).append(" (").append(u.kind().ru).append(").\n");
             task.append("Твоё решение: ").append(decision).append('\n');
             for (String f : MathFacts.find(playerText)) {

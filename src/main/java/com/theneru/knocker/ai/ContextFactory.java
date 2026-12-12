@@ -40,13 +40,33 @@ public final class ContextFactory {
             : revealScore < 50 ? "делись обрывками воспоминаний, если спросят"
             : "можешь рассказывать о прошлом связно, если об этом заходит речь";
 
+        boolean inGroup = k.getChat().groupActive(player);
         List<String> now = new ArrayList<>(WorldSnapshot.capture(k, player));
+        for (PlayerEntity other : k.getChat().othersNear(player)) {
+            now.add("Рядом другой игрок: " + playerName(k, other) + ", " + Math.round(k.distanceTo(other)) + " блоков от тебя"
+                + " (вы разговаривали " + KnockerMemoryStore.historySize(other.getUuid()) / 2 + " раз).");
+        }
         now.add("Твоё состояние: " + moodLine(k.getMood()) + "; " + mind.emotions().describe());
         now.addAll(mind.contextLines(k.tickCounter));
 
+        List<String> key = keyFacts(k, player, mind);
+        List<String[]> history = window(player);
+        if (inGroup) {
+            java.util.Set<String> names = new java.util.LinkedHashSet<>(k.getChat().getGroup().speakers(k.tickCounter, com.theneru.knocker.entity.KnockerChat.GROUP_WINDOW));
+            for (PlayerEntity other : k.getChat().othersNear(player)) {
+                names.add(playerName(k, other));
+            }
+            names.add(playerName(k, player));
+            key.add(0, "в разговоре несколько игроков (" + String.join(", ", names) + "); последним написал(а) "
+                + playerName(k, player) + " — отвечай именно ему или ей, не путай, кто что сказал, к остальным можно обращаться по имени");
+            history = k.getChat().getGroup().window(
+                KnockerConfig.aiNumCtx >= 8192 ? 40 : 16, Math.max(1500, (AiClient.numCtx() - 2600 - KnockerConfig.aiMaxTokens) * 3),
+                k.tickCounter, com.theneru.knocker.entity.KnockerChat.GROUP_WINDOW
+            );
+        }
         return new PromptContext(
             phase, stage, playerName(k, player), genderRule(player), mind.lang(), pers.describe(), reveal,
-            memory(k, player, mind), now, keyFacts(k, player, mind), topicAnswers(k, player, mind), KnockerMemoryStore.summary(player.getUuid()), window(player)
+            memory(k, player, mind), now, key, topicAnswers(k, player, mind), KnockerMemoryStore.summary(player.getUuid()), history
         );
     }
 
@@ -146,9 +166,18 @@ public final class ContextFactory {
         return out;
     }
 
-    private static String playerName(KnockerEntity knocker, PlayerEntity player) {
-        String n = knocker.getChat().getBrain().getPlayerName();
-        return n != null ? n : player.getName().getString();
+    /** The name this player goes by: told to Knocker, else the account name. Never another player's name. */
+    public static String playerName(KnockerEntity knocker, PlayerEntity player) {
+        String told = KnockerMemoryStore.facts(player.getUuid()).get("name");
+        if (told != null && !told.isBlank()) {
+            return told;
+        }
+        String brain = knocker.getChat().getBrain().getPlayerName();
+        // The brain keeps a single name; it belongs to the chosen player only.
+        if (brain != null && knocker.isChosen(player)) {
+            return brain;
+        }
+        return player.getName().getString();
     }
 
     private static String genderRule(PlayerEntity player) {

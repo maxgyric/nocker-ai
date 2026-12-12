@@ -59,6 +59,8 @@ public final class KnockerConfig {
     public static boolean aiExternalConsent = false;
     public static boolean aiLog = true;
     public static boolean behaviorGather = true;
+    /** all = Knocker talks to every player near him; chosen = 1.0.0 behaviour, one chosen player, others are strangers. */
+    public static String multiplayerMode = "all";
     private static final String AI_V2_TEMPLATE = "\n# ===== ИИ 2.0 =====\n# Модель меняется строкой model= выше (любая модель из `ollama list`, например gemma3:4b или qwen2.5:7b).\n# ai_provider: auto = определить по адресу, ollama = родной API Ollama, openai = OpenAI-совместимый API\nai_provider=auto\n# размер контекста в токенах (больше = лучше память разговора, но больше видеопамяти)\nai_num_ctx=8192\n# максимум токенов в ответе модели (ответ в JSON, поэтому с запасом)\nai_max_tokens=320\n# 0.0 = предсказуемо, 1.0 = разнообразно\nai_temperature=0.7\n# сколько секунд ждать ответа\nai_timeout=45\n# язык ответов: auto = как пишет игрок, ru, uk\nreply_language=auto\n# true = в тишине Кнокер сам иногда что-то говорит, и эти реплики тоже пишет нейросеть\nai_initiative=true\n# Внешний API (не localhost): история чата уйдёт на чужой сервер только при ai_external_consent=true\nai_external_consent=false\n";
     public static boolean voiceShowText = true;
     private static final String VOICE_TEMPLATE = "#\n# ===== ГОЛОС (нужен мод Simple Voice Chat) =====\n# распознавание речи: модель Vosk распакуй в папку config/aiknocker_vosk\nvoice_enabled=true\n# с какого расстояния он слышит тебя (блоков)\nvoice_radius=32\n# показывать в чате серым, что он расслышал\nvoice_show_text=true\n";
@@ -209,6 +211,10 @@ public final class KnockerConfig {
             aiExternalConsent = "true".equalsIgnoreCase(p.getProperty("ai_external_consent", "false").trim());
             aiLog = !"false".equalsIgnoreCase(p.getProperty("ai_log", "true").trim());
             behaviorGather = !"false".equalsIgnoreCase(p.getProperty("behavior_gather", "true").trim());
+            multiplayerMode = "chosen".equalsIgnoreCase(p.getProperty("multiplayer_mode", "all").trim()) ? "chosen" : "all";
+            if (!p.containsKey("multiplayer_mode")) {
+                Files.writeString(path, "\n# Мультиплеер: all = Кнокер разговаривает со всеми игроками рядом и помнит каждого отдельно;\n# chosen = как в 1.0.0: только с одним выбранным игроком, остальных гонит как чужих\nmultiplayer_mode=all\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+            }
             if (!p.containsKey("behavior_gather")) {
                 Files.writeString(path, "\n# Кнокер сам срывает цветы и спелые ягоды для своей коллекции и запасов (не ближе 24 блоков к дому игрока)\nbehavior_gather=true\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
             }

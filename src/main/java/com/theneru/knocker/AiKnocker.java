@@ -136,9 +136,11 @@ public class AiKnocker implements ModInitializer {
             sender.getServer().execute(() -> {
                 KnockerEntity knocker = findKnocker(sender);
                 if (knocker != null) {
-                    if (knocker.isChosen(sender)) {
+                    boolean all = "all".equals(KnockerConfig.multiplayerMode);
+                    boolean near = knocker.getWorld() == sender.getWorld() && knocker.distanceTo(sender) <= 64.0F;
+                    if (knocker.isChosen(sender) || all && near) {
                         knocker.handlePlayerMessage(sender, text);
-                    } else {
+                    } else if (!all) {
                         knocker.handleStranger(sender, text);
                     }
                 }

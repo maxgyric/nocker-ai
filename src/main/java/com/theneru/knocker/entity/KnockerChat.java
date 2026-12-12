@@ -52,7 +52,11 @@ public class KnockerChat {
     private int lastSpokeTick = -100000;
     private final Deque<KnockerChat.Outgoing> queue = new ArrayDeque<>();
     private int queueTimer = 0;
-    private String queuedMessage = null;
+    /** Messages that arrived while the model was busy: {player, text}, answered in order. */
+    private final java.util.ArrayDeque<Object[]> queue = new java.util.ArrayDeque<>();
+    private final com.theneru.knocker.ai.GroupChat group = new com.theneru.knocker.ai.GroupChat();
+    /** Ten minutes: how long a group conversation stays "the current conversation". */
+    public static final long GROUP_WINDOW = 20L * 60L * 10L;
     private int talkPointsTick = -100000;
     private int complimentTick = -100000;
     private int loveTick = -100000;
@@ -390,8 +394,14 @@ public class KnockerChat {
 
     private void askAi(PlayerEntity player, String message) {
         if (this.waitingForAI) {
-            // One request at a time: messages typed meanwhile are answered together afterwards.
-            this.queuedMessage = this.queuedMessage == null ? message : this.queuedMessage + "\n" + message;
+            // One request at a time: messages typed meanwhile are answered afterwards, in order;
+            // several messages from the same player in a row are answered together.
+            Object[] last = this.queue.peekLast();
+            if (last != null && last[0] == player) {
+                last[1] = last[1] + "\n" + message;
+            } else {
+                this.queue.addLast(new Object[]{player, message});
+            }
             return;
         }
         MinecraftServer server = player.getServer();
@@ -404,8 +414,13 @@ public class KnockerChat {
             AiDiagnostics.hardwareNoticeShown = true;
             player.sendMessage(Text.literal("§8[AI Knocker] " + AiDiagnostics.hardwareNote + ". Подробнее: /knockerdiag"), false);
         }
-        List<String[]> recent = KnockerMemoryStore.window(player.getUuid(), 6, 1500);
-        Dialogue.understand(recent, message).whenComplete((heard, err) -> server.execute(() -> this.onHeard(player, message, heard)));
+        boolean inGroup = this.groupActive(player);
+        List<String[]> recent = inGroup
+            ? this.group.window(6, 1500, this.knocker.tickCounter, GROUP_WINDOW)
+            : KnockerMemoryStore.window(player.getUuid(), 6, 1500);
+        // In a group the understanding step needs to know who is speaking.
+        String asked = inGroup ? ContextFactory.playerName(this.knocker, player) + ": " + message : message;
+        Dialogue.understand(recent, asked).whenComplete((heard, err) -> server.execute(() -> this.onHeard(player, message, heard)));
     }
 
     /** Step 2 on the server thread: decide from the real game state and start the action before speaking. */
@@ -547,14 +562,41 @@ public class KnockerChat {
     }
 
     private void flushQueue(PlayerEntity player) {
-        if (this.queuedMessage != null) {
-            String next = this.queuedMessage;
-            this.queuedMessage = null;
-            MinecraftServer srv = player.getServer();
-            if (srv != null) {
-                srv.execute(() -> this.handlePlayerMessage(player, next));
+        Object[] next = this.queue.pollFirst();
+        if (next != null) {
+            PlayerEntity who = (PlayerEntity)next[0];
+            String text = (String)next[1];
+            MinecraftServer srv = who.getServer();
+            if (srv != null && !who.isRemoved()) {
+                srv.execute(() -> this.knocker.handlePlayerMessage(who, text));
+            } else {
+                this.flushQueue(player);
             }
         }
+    }
+
+    public com.theneru.knocker.ai.GroupChat getGroup() {
+        return this.group;
+    }
+
+    /** Other players close enough to take part in the conversation (multiplayer_mode=all). */
+    public List<PlayerEntity> othersNear(PlayerEntity speaker) {
+        List<PlayerEntity> out = new ArrayList<>();
+        if (!"all".equals(KnockerConfig.multiplayerMode)) {
+            return out;
+        }
+        for (PlayerEntity p : this.knocker.getWorld().getPlayers()) {
+            if (p != speaker && !p.isSpectator() && this.knocker.distanceTo(p) <= 32.0F) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    /** Several people are talking with Knocker (recently or right now): use the shared log. */
+    public boolean groupActive(PlayerEntity speaker) {
+        return "all".equals(KnockerConfig.multiplayerMode)
+            && (this.group.speakers(this.knocker.tickCounter, GROUP_WINDOW).size() >= 2 || !this.othersNear(speaker).isEmpty());
     }
 
     private static String reason(Throwable error) {
@@ -623,6 +665,7 @@ public class KnockerChat {
                 AiDiagnostics.lastSource = sp.source();
                 this.sayAi(player, sp.say());
                 KnockerMemoryStore.addMessage(player.getUuid(), "assistant", sp.say());
+                this.group.add(player.getUuid(), ContextFactory.playerName(this.knocker, player), true, sp.say(), this.knocker.tickCounter);
                 ActionExecutor.express(this.knocker, sp.emotion(), sp.gesture());
             }
             this.flushQueue(player);
@@ -783,6 +826,9 @@ public class KnockerChat {
 
     private void remember(PlayerEntity player, String playerMessage, String reply) {
         UUID id = player.getUuid();
+        String name = ContextFactory.playerName(this.knocker, player);
+        this.group.add(id, name, false, playerMessage, this.knocker.tickCounter);
+        this.group.add(id, name, true, reply, this.knocker.tickCounter);
         KnockerMemoryStore.addMessage(id, "user", playerMessage);
         KnockerMemoryStore.addMessage(id, "assistant", reply);
         MinecraftServer server = player.getServer();
@@ -893,6 +939,17 @@ public class KnockerChat {
     }
 
     private void sendNow(PlayerEntity player, String text) {
+        this.sendLine(player, text);
+        // Multiplayer: everyone around hears what Knocker says, not only the person he answers.
+        KnockerPhase ph = this.knocker.getPhase();
+        int c = KnockerThoughts.color(ph);
+        for (PlayerEntity other : this.othersNear(player)) {
+            String who = KnockerConfig.chatStyle.equals("human") ? "<" + this.displayName(other) + "> " : "§c[" + this.displayName(other) + "] ";
+            other.sendMessage(Text.literal(who).append(Text.literal(text).styled(st -> st.withColor(c))), false);
+        }
+    }
+
+    private void sendLine(PlayerEntity player, String text) {
         this.lastSpokeTick = this.knocker.tickCounter;
         this.brain.noteSaid(text);
         boolean human = KnockerConfig.chatStyle.equals("human");
