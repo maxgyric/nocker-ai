@@ -53,7 +53,7 @@ public class KnockerChat {
     private final Deque<KnockerChat.Outgoing> queue = new ArrayDeque<>();
     private int queueTimer = 0;
     /** Messages that arrived while the model was busy: {player, text}, answered in order. */
-    private final java.util.ArrayDeque<Object[]> queue = new java.util.ArrayDeque<>();
+    private final java.util.ArrayDeque<Object[]> pendingMessages = new java.util.ArrayDeque<>();
     private final com.theneru.knocker.ai.GroupChat group = new com.theneru.knocker.ai.GroupChat();
     /** Ten minutes: how long a group conversation stays "the current conversation". */
     public static final long GROUP_WINDOW = 20L * 60L * 10L;
@@ -396,11 +396,11 @@ public class KnockerChat {
         if (this.waitingForAI) {
             // One request at a time: messages typed meanwhile are answered afterwards, in order;
             // several messages from the same player in a row are answered together.
-            Object[] last = this.queue.peekLast();
+            Object[] last = this.pendingMessages.peekLast();
             if (last != null && last[0] == player) {
                 last[1] = last[1] + "\n" + message;
             } else {
-                this.queue.addLast(new Object[]{player, message});
+                this.pendingMessages.addLast(new Object[]{player, message});
             }
             return;
         }
@@ -562,7 +562,7 @@ public class KnockerChat {
     }
 
     private void flushQueue(PlayerEntity player) {
-        Object[] next = this.queue.pollFirst();
+        Object[] next = this.pendingMessages.pollFirst();
         if (next != null) {
             PlayerEntity who = (PlayerEntity)next[0];
             String text = (String)next[1];
