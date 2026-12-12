@@ -62,6 +62,8 @@ class PlanRulesTest {
         assertTrue(ResponseValidator.consistent("Я не иду. Мы в разных мирах.", PlanRules.Verdict.IMPOSSIBLE));
         assertTrue(ResponseValidator.consistent("Не могу. Я далеко.", PlanRules.Verdict.IMPOSSIBLE));
         assertFalse(ResponseValidator.consistent("Вже йду до тебе.", PlanRules.Verdict.REFUSE));
+        assertFalse(ResponseValidator.consistent("Подошёл. Не бойся.", PlanRules.Verdict.ACCEPT));
+        assertTrue(ResponseValidator.consistent("Иду. Не бойся.", PlanRules.Verdict.ACCEPT));
     }
 
     @Test

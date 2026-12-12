@@ -71,8 +71,13 @@ public final class ResponseValidator {
         "(?iuU)(?<!не )(?<!не\\s)\\b(иду|подхожу|подойду|бегу|уже иду|сейчас подойду|іду|йду|підходжу|підійду|біжу|вже йду)\\b"
     );
 
+    /** "I've arrived" while the action has only just started. */
+    private static final java.util.regex.Pattern DONE_CLAIM = java.util.regex.Pattern.compile(
+        "(?iuU)(?<!не )\\b(подош[её]л|подошла|приш[её]л|дош[её]л|уже на месте|підійшов|прийшов|дійшов)\\b"
+    );
+
     /**
-     * Words must match deeds: an accepted action is not answered with "no",
+     * Words must match deeds: an accepted action is not answered with "no" nor reported as already done,
      * and a refused or impossible one is not answered with "I'm coming".
      */
     public static boolean consistent(String line, PlanRules.Verdict verdict) {
@@ -80,7 +85,7 @@ public final class ResponseValidator {
             return true;
         }
         return switch (verdict) {
-            case ACCEPT -> !REFUSAL_START.matcher(line).find();
+            case ACCEPT -> !REFUSAL_START.matcher(line).find() && !DONE_CLAIM.matcher(line).find();
             case REFUSE, IMPOSSIBLE -> !MOVING.matcher(line).find();
             default -> true;
         };

@@ -102,6 +102,10 @@ public final class ContextFactory {
             f.add("ты в " + d + " блоках от игрока (" + how + ")" + (k.canSee(player) ? ", видишь его" : ", не видишь его"));
         }
         f.add("лично ты бывал только в: " + mind.visitedDimensions());
+        int talks = KnockerMemoryStore.historySize(player.getUuid()) / 2;
+        f.add(talks <= 1
+            ? "с " + playerName(k, player) + " ты разговариваешь впервые — общих воспоминаний с ним или с ней нет, не выдумывай их"
+            : "с " + playerName(k, player) + " вы уже разговаривали " + talks + " раз; общие воспоминания — только из памяти и истории разговора");
         long t = player.getWorld().getTimeOfDay() % 24000L;
         f.add("сейчас " + (t < 1000 || t >= 23000 ? "рассвет" : t < 11000 ? "день" : t < 13000 ? "вечер" : "ночь"));
         return f;
