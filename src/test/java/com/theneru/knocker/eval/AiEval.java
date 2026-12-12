@@ -38,7 +38,7 @@ public final class AiEval {
         PlanRules.Facts facts, List<String> now, Set<AiAction> actions, Set<Understanding.Kind> kinds,
         String[] mustContainAny, String judgeHint, String speaker
     ) {
-        boolean group() {
+        boolean isGroup() {
             return speaker != null;
         }
     }
@@ -67,7 +67,7 @@ public final class AiEval {
         for (Scenario s : scenarios) {
             long t0 = System.currentTimeMillis();
             List<String[]> recent = s.history().subList(Math.max(0, s.history().size() - 6), s.history().size());
-            Dialogue.Heard heard = Dialogue.understand(recent, s.group() ? s.speaker() + ": " + s.message() : s.message()).join();
+            Dialogue.Heard heard = Dialogue.understand(recent, s.isGroup() ? s.speaker() + ": " + s.message() : s.message()).join();
             Understanding u = heard.understanding();
             PlanRules.Decision d = PlanRules.decide(u.action(), u.target(), s.facts());
             String outcome = d.verdict() == PlanRules.Verdict.ACCEPT ? (d.action() == AiAction.COME ? "иду к игроку пешком" : "") : "";
@@ -78,13 +78,13 @@ public final class AiEval {
             pers.atLeast(Personality.Trait.MEMORY_RECOVERY, s.phase() * 12.0);
             pers.atLeast(Personality.Trait.TRUST, s.facts().trust());
             List<String> key = keyFacts(s);
-            if (s.group()) {
+            if (s.isGroup()) {
                 key.add(0, "в разговоре несколько игроков (Маша, " + s.speaker() + "); последним написал(а) " + s.speaker()
                     + " — отвечай именно ему или ей, не путай, кто что сказал, к остальным можно обращаться по имени");
             }
             PromptContext ctx = new PromptContext(
-                s.phase(), "середина фазы", s.group() ? s.speaker() : "Маша",
-                s.group() ? "Это парень — говори с ним в мужском роде." : "Это девушка — говори с ней в женском роде.", s.lang(),
+                s.phase(), "середина фазы", s.isGroup() ? s.speaker() : "Маша",
+                s.isGroup() ? "Это парень — говори с ним в мужском роде." : "Это девушка — говори с ней в женском роде.", s.lang(),
                 pers.describe(), s.phase() < 3 ? "почти ничего не рассказывай, только смутные намёки" : "делись обрывками воспоминаний, если спросят",
                 List.of("лично ты бывал: Верхний мир (о других мирах ты только слышал)"), s.now(), key, topicAnswers(s), "", s.history()
             );
